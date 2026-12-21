@@ -15,6 +15,8 @@ export interface FakeState {
   hideTools: string[];
   /** Items that need add-on choices: update_food_cart answers like live Swiggy does (INVALID_ADDON). */
   addonItems: string[];
+  /** Number of upcoming flush_food_cart calls that fail (simulates a Swiggy rate limit). */
+  flushFailures: number;
 }
 
 const MENU = [
@@ -71,7 +73,9 @@ function handle(s: FakeState, name: string, a: any): any {
       if (!s.cart) return { success: false, error: { message: 'Cart is empty' } };
       s.cart.coupon = a.couponCode;
       return { data: cartView(s).data };
-    case 'flush_food_cart': s.cart = null; return { message: 'Cart cleared' };
+    case 'flush_food_cart':
+      if (s.flushFailures > 0) { s.flushFailures--; return { success: false, error: { message: 'Too many requests' } }; }
+      s.cart = null; return { message: 'Cart cleared' };
     case 'get_food_orders': return { orders: [{ orderId: 'o1', restaurantId: 'r1', restaurantName: 'Burger Hut', orderTotal: '₹180', orderStatus: 'Delivered', orderType: 'regular', orderedItems: 'Aloo Tikki Burger (1)', orderedTime: new Date(Date.now() - 3600_000).toISOString(), isActiveOrder: false, actions: [] }] };
     case 'get_restaurant_menu': return { categories: [{ title: 'Desserts', items: [{ id: 'd1', name: 'Brownie', price: 89, inStock: 1, isVeg: true }, { id: 'd2', name: 'Cookie', price: 25, inStock: 1, isVeg: true }] }] };
     default: return { success: false, error: { message: `unexpected tool ${name}` } };
@@ -79,7 +83,7 @@ function handle(s: FakeState, name: string, a: any): any {
 }
 
 export async function startFakeSwiggy(port: number) {
-  const state: FakeState = { cart: null, calls: [], hideTools: [], addonItems: [] };
+  const state: FakeState = { cart: null, calls: [], hideTools: [], addonItems: [], flushFailures: 0 };
   const server = http.createServer(async (req, res) => {
     if (!req.url?.startsWith('/food')) { res.statusCode = 404; return res.end(); }
     if (req.headers.authorization !== 'Bearer good-token') { res.statusCode = 401; res.setHeader('content-type', 'application/json'); return res.end('{"error":"invalid_token"}'); }

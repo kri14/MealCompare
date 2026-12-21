@@ -11,6 +11,8 @@ export interface SessionRow {
   user_key: string | null;
   selected_address_id: string | null;
   cart_consent: number;
+  /** Restaurant id of a temporary cart MealCompare failed to clear; cleared on the next cart check. */
+  pending_cart_restaurant?: string | null;
 }
 
 declare global {

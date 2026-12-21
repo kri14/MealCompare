@@ -3,7 +3,7 @@ import { Router, type Request } from 'express';
 import { config } from '../config.js';
 import { readTokens } from '../swiggy/oauth.js';
 import { listTools, callTool, type Trace } from '../swiggy/mcpClient.js';
-import { cartIsEmpty, flushCart, flushCartSafely, getAddresses, getCart, getOrders, parseBill, priceAt, searchMenu, CartNotEmptyError } from '../swiggy/food.js';
+import { cartIsEmpty, flushCart, flushCartSafely, getAddresses, getCart, getCartAfterCleanup, getOrders, parseBill, priceAt, searchMenu, CartNotEmptyError } from '../swiggy/food.js';
 import { updateSession, type SessionRow } from '../security/session.js';
 import { extractFlavours } from '../compare/engine.js';
 import { runCompare, withCartLock, clearCompareCache } from '../compare/service.js';
@@ -279,7 +279,7 @@ async function buildSwiggyCart(s: SessionRow, restaurant: { id: string; name: st
   const addr = await currentAddress(s);
   const trace: Trace = [];
   return withCartLock(s.id, async () => {
-    const cart = await getCart(s, addr.id, trace, 3);
+    const cart = await getCartAfterCleanup(s, addr.id, trace, 3);
     if (!cartIsEmpty(cart) && !opts.replaceExisting) throw new CartNotEmptyError(cart?.data?.restaurant?.name ?? null);
     if (!cartIsEmpty(cart)) await flushCart(s, trace);
     const { bill } = await priceAt(s, addr.id, restaurant, lines, trace);
@@ -416,10 +416,10 @@ apiRouter.post('/groups/:code/price', ah(async (req, res) => {
   const addr = await currentAddress(s);
   const trace: Trace = [];
   const bill = await withCartLock(s.id, async () => {
-    const cart = await getCart(s, addr.id, trace);
+    const cart = await getCartAfterCleanup(s, addr.id, trace);
     if (!cartIsEmpty(cart)) throw new CartNotEmptyError(cart?.data?.restaurant?.name ?? null);
     try { return (await priceAt(s, addr.id, restaurant, lines, trace)).bill; }
-    finally { await flushCartSafely(s, trace); }
+    finally { await flushCartSafely(s, trace, restaurant.id); }
   });
   groups.saveBill(code, bill);
   track(s, 'group_priced', { payload: { members: groups.groupState(code, key).members.length, toPay: bill?.toPay } });

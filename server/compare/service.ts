@@ -3,7 +3,7 @@
 import { config } from '../config.js';
 import type { SessionRow } from '../security/session.js';
 import type { Trace } from '../swiggy/mcpClient.js';
-import { CartNotEmptyError, NeedsChoicesError, cartIsEmpty, flushCart, flushCartSafely, getCart, priceAt, searchMenu, searchRestaurants, type CartLine } from '../swiggy/food.js';
+import { CartNotEmptyError, NeedsChoicesError, cartIsEmpty, flushCartSafely, getCartAfterCleanup, priceAt, searchMenu, searchRestaurants, type CartLine } from '../swiggy/food.js';
 import {
   bestPerRestaurant, buildNudge, mergeRestaurant, popularityScore, scoreAndOrder, selectForPricing,
 } from './engine.js';
@@ -113,11 +113,12 @@ export async function runCompare(s: SessionRow, req: CompareRequest, addressId: 
     if (req.priceLive && !s.cart_consent) blocked = 'Allow MealCompare to use your empty Swiggy cart to see final payable bills.';
     if (req.priceLive && s.cart_consent && (toPrice.length || sponsoredCand)) {
       await withCartLock(s.id, async () => {
-        const cart = await getCart(s, addressId, trace);
+        const cart = await getCartAfterCleanup(s, addressId, trace);
         if (!cartIsEmpty(cart)) {
           blocked = new CartNotEmptyError(cart?.data?.restaurant?.name ?? null).message;
           return;
         }
+        let lastRestaurant: string | null = null;
         const promos = activePromotionsFor([...toPrice.map((x) => x.id), ...(sponsoredCand ? [sponsoredCand.id] : [])]);
         try {
           // Outlets whose dish needs add-on choices are skipped and replaced by the next organic outlet (max 3 extra tries).
@@ -135,6 +136,7 @@ export async function runCompare(s: SessionRow, req: CompareRequest, addressId: 
               continue;
             }
             try {
+              lastRestaurant = cand.id;
               const { bill, coupons } = await priceAt(s, addressId, { id: cand.id, name: cand.restaurant.name }, lineItems(cand), trace);
               opt.bill = bill;
               opt.billStatus = bill ? 'live' : 'error';
@@ -165,7 +167,7 @@ export async function runCompare(s: SessionRow, req: CompareRequest, addressId: 
             }
           }
         } finally {
-          await flushCartSafely(s, trace);
+          await flushCartSafely(s, trace, lastRestaurant);
         }
       });
     }

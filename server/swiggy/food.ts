@@ -1,5 +1,6 @@
 // Typed wrappers around the Swiggy Food MCP tools MealCompare uses. Read-only tools are called freely;
 // cart tools are only used through cartSession() below, which refuses to touch a non-empty Swiggy cart.
+import { updateSession } from '../security/session.js';
 import type { SessionRow } from '../security/session.js';
 import { callTool, hasTool, type Trace } from './mcpClient.js';
 import { normaliseMenuItems, restaurantFromMenuItem, restaurantFromSearch, toNumber, isSwiggyAd, parseOrderTime } from '../compare/engine.js';
@@ -151,15 +152,44 @@ export async function flushCart(s: SessionRow, trace?: Trace) {
   return callTool(s, 'flush_food_cart', {}, { trace, stage: 3, label: 'Clear temporary cart' });
 }
 
-/** Clears the temporary cart, retrying with backoff (e.g. Swiggy rate limits) so a priced cart is never left behind. */
-export async function flushCartSafely(s: SessionRow, trace?: Trace, waits = [0, 1500, 4000, 8000]) {
+function setPending(s: SessionRow, restaurantId: string | null) {
+  if ((s.pending_cart_restaurant ?? null) === restaurantId) return;
+  updateSession(s.id, { pending_cart_restaurant: restaurantId });
+  s.pending_cart_restaurant = restaurantId;
+}
+
+/**
+ * Clears the temporary cart, retrying with backoff (e.g. Swiggy rate limits) so a priced cart is never left behind.
+ * If it still fails, remembers which restaurant MealCompare put in the cart so the next cart check can clear it.
+ */
+export async function flushCartSafely(s: SessionRow, trace?: Trace, lastRestaurantId?: string | null, waits = [0, 1500, 4000, 8000]) {
   let last: unknown;
   for (const w of waits) {
     if (w) await new Promise((r) => setTimeout(r, w));
-    try { return await flushCart(s, trace); } catch (e) { last = e; }
+    try { const r = await flushCart(s, trace); setPending(s, null); return r; } catch (e) { last = e; }
   }
   console.error('[mealcompare] could not clear the temporary Swiggy cart:', (last as Error)?.message);
+  if (lastRestaurantId) setPending(s, lastRestaurantId);
   return null;
+}
+
+/**
+ * Reads the cart. If an earlier temporary cart could not be cleared and the cart still holds exactly that
+ * restaurant, it is MealCompare's own leftover: clear it. Anything else in the cart is the user's and is never touched.
+ */
+export async function getCartAfterCleanup(s: SessionRow, addressId: string, trace?: Trace, stage: 1 | 2 | 3 = 2) {
+  let cart = await getCart(s, addressId, trace, stage);
+  const pending = s.pending_cart_restaurant;
+  if (pending) {
+    const rid = cart?.data?.restaurant?.id != null ? String(cart.data.restaurant.id) : null;
+    if (cartIsEmpty(cart)) setPending(s, null);
+    else if (rid === pending) {
+      await flushCart(s, trace);
+      setPending(s, null);
+      cart = await getCart(s, addressId, trace, stage);
+    } else setPending(s, null); // the user changed the cart since: it is theirs now
+  }
+  return cart;
 }
 
 /** "Veg Kofta Curry (1),Paneer Tikka Masala (2)" -> [{name, quantity}] */

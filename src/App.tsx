@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { BarChart3, ChevronDown, Home as HomeIcon, MapPin, MessageCircle, Repeat2, ShoppingBag, Store, User, Users } from 'lucide-react';
 import { SessionProvider, useSession } from './lib/session';
 import { go, useRoute } from './lib/router';
-import { Sheet, Spinner } from './ui/kit';
+import { ErrorNote, Sheet, Spinner } from './ui/kit';
 import SignIn from './screens/SignIn';
 import Home from './screens/Home';
 import Search from './screens/Search';
@@ -112,7 +112,7 @@ function Shell({ children, path }: { children: ReactNode; path: string }) {
 }
 
 function Router() {
-  const { status, loading } = useSession();
+  const { status, loading, error, refresh } = useSession();
   const route = useRoute();
   const [banner, setBanner] = useState<string | null>(null);
   useEffect(() => {
@@ -125,6 +125,8 @@ function Router() {
   const p = route.path;
   if (p === '/insights') return <Shell path={p}><Insights /></Shell>;
   if (p === '/partner') return <Shell path={p}><Partner /></Shell>;
+  // Session check failed (e.g. Swiggy rate limit): say so instead of pretending the user is signed out.
+  if (!status && error) return <Shell path={p}><div className="mx-auto max-w-md py-16"><ErrorNote onRetry={() => void refresh()}>{error}</ErrorNote></div></Shell>;
   if (!status?.signedIn) return <Shell path={p}><SignIn error={banner || status?.warning || null} /></Shell>;
   const screens: Record<string, ReactNode> = {
     '/': <Home />,

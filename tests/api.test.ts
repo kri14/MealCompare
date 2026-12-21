@@ -23,7 +23,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 afterAll(async () => { server.closeAllConnections(); server.close(); await fake.close(); });
-beforeEach(() => { fake.state.cart = null; fake.state.calls = []; fake.state.hideTools = []; });
+beforeEach(() => { fake.state.cart = null; fake.state.calls = []; fake.state.hideTools = []; fake.state.flushFailures = 0; });
 
 class Client {
   cookie = '';
@@ -154,6 +154,26 @@ describe('comparison', () => {
       expect(fake.state.cart).toBeNull();
     } finally { fake.state.addonItems = []; }
   });
+  it('if the temporary cart cannot be cleared, it is cleared on the next check, but only if it is still MealCompare\'s', async () => {
+    const c = await signedIn('u-leftover');
+    fake.state.flushFailures = 4; // every retry fails
+    await c.req('/api/compare', { body: { query: 'burger', saverMode: 'super_saver' } });
+    expect(fake.state.cart).not.toBeNull(); // left behind, remembered
+    const left = fake.state.cart!.restaurantId;
+    const s = getDb().prepare('SELECT pending_cart_restaurant p FROM sessions WHERE id = ?').get(c.sessionId()) as { p: string };
+    expect(s.p).toBe(left);
+    // Next comparison (different query, so no cache) clears MealCompare's own leftover and prices normally.
+    const r = await c.req('/api/compare', { body: { query: 'fries', saverMode: 'super_saver' } });
+    expect(r.json.priced).toBe(true);
+    expect(fake.state.cart).toBeNull();
+    // A cart the user changed in the meantime is never cleared.
+    fake.state.flushFailures = 4;
+    await c.req('/api/compare', { body: { query: 'aloo burger', saverMode: 'super_saver' } });
+    fake.state.cart = { restaurantId: 'r9', items: [{ menu_item_id: 'i1', quantity: 1 }], coupon: null };
+    const r2 = await c.req('/api/compare', { body: { query: 'paneer burger' } });
+    expect(r2.json.priced).toBe(false);
+    expect(fake.state.cart?.restaurantId).toBe('r9');
+  }, 60_000);
   it('never touches a cart that already has items', async () => {
     const c = await signedIn('u-busy');
     fake.state.cart = { restaurantId: 'r9', items: [{ menu_item_id: 'i1', quantity: 1 }], coupon: null };
