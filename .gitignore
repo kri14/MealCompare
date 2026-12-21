@@ -9,3 +9,6 @@ data/
 !.env.example
 .swiggy-token.json
 coverage/
+build/
+.DS_Store
+*.log
