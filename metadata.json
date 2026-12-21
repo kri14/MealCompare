@@ -1,0 +1,6 @@
+{
+  "name": "MealCompare for Swiggy Food",
+  "description": "AI-powered dish-first discovery and transparent payable-price comparison feature designed for Swiggy Food students.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
