@@ -13,7 +13,7 @@ export interface McpTraceEntry {
   detail: string;
 }
 
-export interface ApiError { error: string; code?: 'SIGN_IN_REQUIRED' | 'TOOL_UNAVAILABLE' | 'CART_NOT_EMPTY' | 'CART_CONSENT_REQUIRED' | 'BAD_REQUEST' | 'SWIGGY_ERROR' | 'NOT_FOUND' | 'FORBIDDEN' | 'DISABLED'; detail?: unknown }
+export interface ApiError { error: string; code?: 'SIGN_IN_REQUIRED' | 'TOOL_UNAVAILABLE' | 'CART_NOT_EMPTY' | 'CART_CONSENT_REQUIRED' | 'BAD_REQUEST' | 'SWIGGY_ERROR' | 'NOT_FOUND' | 'FORBIDDEN' | 'DISABLED' | 'RATE_LIMITED'; detail?: unknown }
 
 export interface SwiggyAddress { id: string; label: string; area: string; tag?: string }
 

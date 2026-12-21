@@ -3,7 +3,7 @@ import { Router, type Request } from 'express';
 import { config } from '../config.js';
 import { readTokens } from '../swiggy/oauth.js';
 import { listTools, callTool, type Trace } from '../swiggy/mcpClient.js';
-import { cartIsEmpty, flushCart, getAddresses, getCart, getOrders, parseBill, priceAt, searchMenu, CartNotEmptyError } from '../swiggy/food.js';
+import { cartIsEmpty, flushCart, flushCartSafely, getAddresses, getCart, getOrders, parseBill, priceAt, searchMenu, CartNotEmptyError } from '../swiggy/food.js';
 import { updateSession, type SessionRow } from '../security/session.js';
 import { extractFlavours } from '../compare/engine.js';
 import { runCompare, withCartLock, clearCompareCache } from '../compare/service.js';
@@ -419,7 +419,7 @@ apiRouter.post('/groups/:code/price', ah(async (req, res) => {
     const cart = await getCart(s, addr.id, trace);
     if (!cartIsEmpty(cart)) throw new CartNotEmptyError(cart?.data?.restaurant?.name ?? null);
     try { return (await priceAt(s, addr.id, restaurant, lines, trace)).bill; }
-    finally { await flushCart(s, trace).catch(() => undefined); }
+    finally { await flushCartSafely(s, trace); }
   });
   groups.saveBill(code, bill);
   track(s, 'group_priced', { payload: { members: groups.groupState(code, key).members.length, toPay: bill?.toPay } });

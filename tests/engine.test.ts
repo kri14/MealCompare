@@ -38,6 +38,8 @@ describe('Swiggy payload parsing', () => {
     const b = parseBill({ data: { pricing: { item_total: 120, delivery_charge: 0, delivery_charge_strikeoff: 35, taxes_and_charges: 14.5, to_pay: 104.5 }, offers: { coupon_applied: 'TRYNEW', coupon_discount: 30, free_delivery_applied: true }, items: [{ name: 'Burger', quantity: 2, final_price: 120 }] } })!;
     expect(b).toMatchObject({ itemTotal: 120, deliveryCharge: 0, deliveryStrikeoff: 35, couponCode: 'TRYNEW', couponDiscount: 30, toPay: 104.5 });
     expect(b.lines).toEqual([{ name: 'Burger', quantity: 2, total: 120 }]);
+    // Live Swiggy can name a coupon as applied with zero discount: that must not show as a saving.
+    expect(parseBill({ data: { pricing: { item_total: 129, to_pay: 167 }, offers: { coupon_applied: 'FLAT1000', coupon_discount: 0 } } })!.couponCode).toBeNull();
     expect(parseBill({ data: null })).toBeNull();
     expect(cartIsEmpty({ statusCode: 0, data: null })).toBe(true);
     expect(cartIsEmpty({ data: { item_count: 2 } })).toBe(false);

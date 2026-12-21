@@ -140,6 +140,20 @@ describe('comparison', () => {
     expect(fake.state.cart).toBeNull(); // temporary cart always flushed
     expect(fake.state.calls.some((x) => x.name === 'place_food_order')).toBe(false);
   });
+  it('a dish that needs add-on choices is shown at menu price with a note, and the cart is still cleared', async () => {
+    const c = await signedIn('u-addon');
+    fake.state.addonItems = ['i2'];
+    try {
+      const r = await c.req('/api/compare', { body: { query: 'burger', saverMode: 'super_saver' } });
+      expect(r.status).toBe(200);
+      const r2 = r.json.options.find((o: any) => o.restaurant.id === 'r2');
+      expect(r2.billStatus).toBe('menu_only');
+      expect(r2.bill).toBeNull();
+      expect(r2.billNote).toMatch(/add-on or size choices/);
+      expect(r.json.options.find((o: any) => o.restaurant.id === 'r1').billStatus).toBe('live');
+      expect(fake.state.cart).toBeNull();
+    } finally { fake.state.addonItems = []; }
+  });
   it('never touches a cart that already has items', async () => {
     const c = await signedIn('u-busy');
     fake.state.cart = { restaurantId: 'r9', items: [{ menu_item_id: 'i1', quantity: 1 }], coupon: null };

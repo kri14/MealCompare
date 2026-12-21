@@ -21,6 +21,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   if (err instanceof CartNotEmptyError) return send(409, { error: err.message, code: 'CART_NOT_EMPTY' });
   if (err instanceof McpDomainError) return send(502, { error: `Swiggy: ${err.message}`, code: 'SWIGGY_ERROR', detail: err.reportId ? { reportId: err.reportId } : undefined });
   const msg = (err as Error)?.message || 'Unexpected error';
+  if ((err as { code?: number })?.code === 429) return send(429, { error: 'Swiggy is limiting requests right now. Please wait a minute and try again.', code: 'RATE_LIMITED' });
   if (/missing required argument|not in Swiggy's schema|needs one of/.test(msg)) return send(400, { error: msg, code: 'BAD_REQUEST' });
   console.error('[mealcompare]', msg);
   return send(500, { error: 'Something went wrong talking to Swiggy. Please try again.', code: 'SWIGGY_ERROR' });

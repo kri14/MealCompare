@@ -13,6 +13,8 @@ export interface FakeState {
   cart: { restaurantId: string; items: { menu_item_id: string; quantity: number }[]; coupon: string | null } | null;
   calls: { name: string; args: any }[];
   hideTools: string[];
+  /** Items that need add-on choices: update_food_cart answers like live Swiggy does (INVALID_ADDON). */
+  addonItems: string[];
 }
 
 const MENU = [
@@ -59,6 +61,9 @@ function handle(s: FakeState, name: string, a: any): any {
     case 'search_restaurants': return { restaurants: [{ id: 'r1', name: 'Burger Hut', avgRating: 4.4, totalRatings: '12K+', deliveryTimeMinutes: 35, distanceKm: 3.1, availabilityStatus: 'OPEN' }, { id: 'ad1', name: 'Ad Burgers (Ad)', avgRating: 4.5, availabilityStatus: 'OPEN' }], dishes: [] };
     case 'get_food_cart': return cartView(s);
     case 'update_food_cart':
+      if ((a.cartItems || []).some((i: any) => s.addonItems.includes(i.menu_item_id))) {
+        return { statusCode: 1, statusMessage: 'Restaurant may have removed the item(s) from their menu.', errorCodes: ['INVALID_ADDON'], successful: false, data: null };
+      }
       s.cart = { restaurantId: a.restaurantId, items: a.cartItems, coupon: null };
       return { data: cartView(s).data };
     case 'fetch_food_coupons': return { coupon_sections: [{ coupons: COUPONS[a.restaurantId] || [] }] };
@@ -74,7 +79,7 @@ function handle(s: FakeState, name: string, a: any): any {
 }
 
 export async function startFakeSwiggy(port: number) {
-  const state: FakeState = { cart: null, calls: [], hideTools: [] };
+  const state: FakeState = { cart: null, calls: [], hideTools: [], addonItems: [] };
   const server = http.createServer(async (req, res) => {
     if (!req.url?.startsWith('/food')) { res.statusCode = 404; return res.end(); }
     if (req.headers.authorization !== 'Bearer good-token') { res.statusCode = 401; res.setHeader('content-type', 'application/json'); return res.end('{"error":"invalid_token"}'); }

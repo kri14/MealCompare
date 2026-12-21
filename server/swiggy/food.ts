@@ -74,7 +74,8 @@ export function parseBill(d: any, lines: { name: string; quantity: number; total
     deliveryCharge: toNumber(p.delivery_charge) ?? 0,
     deliveryStrikeoff: toNumber(p.delivery_charge_strikeoff),
     taxesAndCharges: toNumber(p.taxes_and_charges) ?? 0,
-    couponCode: cart.offers?.coupon_applied || null,
+    // Swiggy can report a coupon as "applied" with a zero discount (threshold not met): only show real savings.
+    couponCode: (toNumber(cart.offers?.coupon_discount) ?? 0) > 0 ? cart.offers?.coupon_applied || null : null,
     couponDiscount: toNumber(cart.offers?.coupon_discount) ?? 0,
     freeDelivery: !!cart.offers?.free_delivery_applied,
     toPay: toNumber(p.to_pay)!,
@@ -95,6 +96,11 @@ export async function getCart(s: SessionRow, addressId: string, trace?: Trace, s
   return callTool(s, 'get_food_cart', { addressId }, { trace, stage, label: 'Check Swiggy cart' });
 }
 
+/** Swiggy refused the cart because a dish needs add-on or size choices (errorCodes INVALID_ADDON). */
+export class NeedsChoicesError extends Error {
+  constructor() { super('This dish needs add-on or size choices on Swiggy, so no exact bill without them.'); }
+}
+
 export interface CartLine { menuItemId: string; quantity: number; name: string }
 
 export class CartNotEmptyError extends Error {
@@ -113,6 +119,11 @@ export async function priceAt(s: SessionRow, addressId: string, restaurant: { id
     cartItems: lines.map((l) => ({ menu_item_id: l.menuItemId, quantity: l.quantity })),
   }, { trace, stage: 2, label: `Live bill at ${restaurant.name}` });
   if (upd?.data?.modifier_issue) throw new Error(String(upd.data.modifier_issue));
+  if (upd?.successful === false) {
+    const codes = (upd.errorCodes || []) as string[];
+    if (codes.includes('INVALID_ADDON')) throw new NeedsChoicesError();
+    throw new Error(String(upd.statusMessage || 'Swiggy could not build this cart.'));
+  }
   let bill = parseBill(upd);
   const couponsRaw = await callTool(s, 'fetch_food_coupons', { restaurantId: restaurant.id, addressId }, { trace, stage: 2, label: `Offers at ${restaurant.name}` }).catch(() => null);
   const coupons = ((couponsRaw?.coupon_sections || []) as any[]).flatMap((sec) => (sec?.coupons || []) as any[]).map((c) => ({
@@ -138,6 +149,17 @@ export async function priceAt(s: SessionRow, addressId: string, restaurant: { id
 
 export async function flushCart(s: SessionRow, trace?: Trace) {
   return callTool(s, 'flush_food_cart', {}, { trace, stage: 3, label: 'Clear temporary cart' });
+}
+
+/** Clears the temporary cart, retrying with backoff (e.g. Swiggy rate limits) so a priced cart is never left behind. */
+export async function flushCartSafely(s: SessionRow, trace?: Trace, waits = [0, 1500, 4000, 8000]) {
+  let last: unknown;
+  for (const w of waits) {
+    if (w) await new Promise((r) => setTimeout(r, w));
+    try { return await flushCart(s, trace); } catch (e) { last = e; }
+  }
+  console.error('[mealcompare] could not clear the temporary Swiggy cart:', (last as Error)?.message);
+  return null;
 }
 
 /** "Veg Kofta Curry (1),Paneer Tikka Masala (2)" -> [{name, quantity}] */

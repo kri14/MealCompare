@@ -31,7 +31,7 @@ export default function Search({ params }: { params: URLSearchParams }) {
     <div className="mx-auto max-w-5xl">
       <div className="mb-4 flex items-center gap-2">
         <button onClick={() => go('/')} aria-label="Back" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-wash"><ArrowLeft size={22} /></button>
-        <div className="flex-1"><SearchBar key={q} initial={q} onSubmit={(v) => go('/search', { q: v })} /></div>
+        <div className="min-w-0 flex-1"><SearchBar key={q} initial={q} onSubmit={(v) => go('/search', { q: v })} /></div>
       </div>
 
       {err && <ErrorNote onRetry={() => setTick((t) => t + 1)}>{err}</ErrorNote>}
@@ -64,7 +64,7 @@ export default function Search({ params }: { params: URLSearchParams }) {
               <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
                 <FlavourTile label={`All ${intent.dish}`} sub={`${new Set(data.hits.map((h) => h.restaurantId)).size} kitchens`} img={data.hits.find((h) => h.imageUrl)?.imageUrl} active={!flavour} onClick={() => setFlavour(null)} />
                 {data.flavours.map((f) => (
-                  <FlavourTile key={f.token} label={f.label} sub={`${f.count} kitchens · from ${rupees(f.minPrice)}`} img={f.imageUrl} active={flavour === f.token} onClick={() => setFlavour(f.token)} />
+                  <FlavourTile key={f.token} label={f.label} sub={`${f.count} kitchens`} sub2={`from ${rupees(f.minPrice)}`} img={f.imageUrl} active={flavour === f.token} onClick={() => setFlavour(f.token)} />
                 ))}
               </div>
 
@@ -102,13 +102,14 @@ function Tag({ children, icon }: { children: React.ReactNode; icon?: React.React
   return <span className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-[13px] font-semibold text-ink-2">{icon}{children}</span>;
 }
 
-function FlavourTile({ label, sub, img, active, onClick }: { label: string; sub: string; img?: string; active: boolean; onClick: () => void }) {
+function FlavourTile({ label, sub, sub2, img, active, onClick }: { label: string; sub: string; sub2?: string; img?: string; active: boolean; onClick: () => void }) {
   return (
     <button onClick={onClick} aria-pressed={active} className={`relative rounded-2xl border-2 p-1.5 text-left transition-all ${active ? 'border-swiggy bg-swiggy-soft' : 'border-transparent hover:border-line'}`}>
       <Img src={img} alt={label} className="aspect-square w-full rounded-xl" />
       {active && <span className="absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-swiggy text-white"><Check size={14} strokeWidth={3} /></span>}
       <span className="mt-1.5 block truncate px-0.5 text-[13px] font-extrabold capitalize text-ink">{label}</span>
       <span className="block truncate px-0.5 text-[11px] text-mute">{sub}</span>
+      {sub2 && <span className="block truncate px-0.5 text-[11px] font-bold text-good">{sub2}</span>}
     </button>
   );
 }

@@ -3,7 +3,7 @@
 import { config } from '../config.js';
 import type { SessionRow } from '../security/session.js';
 import type { Trace } from '../swiggy/mcpClient.js';
-import { CartNotEmptyError, cartIsEmpty, flushCart, getCart, priceAt, searchMenu, searchRestaurants, type CartLine } from '../swiggy/food.js';
+import { CartNotEmptyError, NeedsChoicesError, cartIsEmpty, flushCart, flushCartSafely, getCart, priceAt, searchMenu, searchRestaurants, type CartLine } from '../swiggy/food.js';
 import {
   bestPerRestaurant, buildNudge, mergeRestaurant, popularityScore, scoreAndOrder, selectForPricing,
 } from './engine.js';
@@ -120,11 +120,18 @@ export async function runCompare(s: SessionRow, req: CompareRequest, addressId: 
         }
         const promos = activePromotionsFor([...toPrice.map((x) => x.id), ...(sponsoredCand ? [sponsoredCand.id] : [])]);
         try {
-          for (const cand of [...toPrice, ...(sponsoredCand ? [sponsoredCand] : [])]) {
+          // Outlets whose dish needs add-on choices are skipped and replaced by the next organic outlet (max 3 extra tries).
+          const queue = [...toPrice, ...(sponsoredCand ? [sponsoredCand] : [])];
+          const reserve = selectForPricing(organic, organic.length, req.saverMode).filter((x) => !toPrice.includes(x));
+          let extra = 0;
+          const replace = () => { const r = reserve.shift(); if (r && extra < 3) { extra++; queue.splice(queue.length - (sponsoredCand ? 1 : 0), 0, r); } };
+          for (let qi = 0; qi < queue.length; qi++) {
+            const cand = queue[qi];
             const opt = cand === sponsoredCand ? sponsoredOpt! : options.get(cand.id)!;
             if (cand.items.some((h) => h.needsCustomisation)) {
               opt.billStatus = 'menu_only';
               opt.billNote = 'Has size/add-on choices: pick them in Swiggy to see the exact bill.';
+              if (cand !== sponsoredCand) replace();
               continue;
             }
             try {
@@ -143,12 +150,22 @@ export async function runCompare(s: SessionRow, req: CompareRequest, addressId: 
               }
               priced = true;
             } catch (e) {
-              opt.billStatus = 'error';
-              opt.billNote = (e as Error).message.slice(0, 140);
+              if (e instanceof NeedsChoicesError) {
+                opt.billStatus = 'menu_only';
+                opt.billNote = 'Has add-on or size choices on Swiggy: pick them there to see the exact bill.';
+                if (cand !== sponsoredCand) replace();
+              } else if ((e as { code?: number })?.code === 429) {
+                opt.billStatus = 'error';
+                opt.billNote = 'Swiggy is limiting requests right now. Try again in a minute.';
+                break; // stop pricing; the cart is still cleared below
+              } else {
+                opt.billStatus = 'error';
+                opt.billNote = (e as Error).message.slice(0, 140);
+              }
             }
           }
         } finally {
-          await flushCart(s, trace).catch(() => undefined);
+          await flushCartSafely(s, trace);
         }
       });
     }
