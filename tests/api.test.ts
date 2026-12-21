@@ -8,6 +8,8 @@ import { loadSession, updateSession } from '../server/security/session';
 import { userKeyFrom } from '../server/security/crypto';
 import { config } from '../server/config';
 import { clearCompareCache } from '../server/compare/service';
+import { resetResilience } from '../server/swiggy/mcpClient';
+import { clearFeeMemory } from '../server/compare/feeMemory';
 import { startFakeSwiggy, type FakeState } from './fakeSwiggy';
 
 let fake: { state: FakeState; close: () => Promise<void> };
@@ -23,7 +25,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 afterAll(async () => { server.closeAllConnections(); server.close(); await fake.close(); });
-beforeEach(() => { fake.state.cart = null; fake.state.calls = []; fake.state.hideTools = []; fake.state.flushFailures = 0; });
+beforeEach(() => { resetResilience(); clearFeeMemory(); fake.state.http429 = 0; fake.state.cart = null; fake.state.calls = []; fake.state.hideTools = []; fake.state.flushFailures = 0; });
 
 class Client {
   cookie = '';
@@ -291,5 +293,138 @@ describe('profile, trends, analytics', () => {
     expect(a.searches).toBeGreaterThan(0);
     expect(a.comparisons).toBeGreaterThan(0);
     expect(a.sponsoredImpressions).toBeGreaterThan(0);
+  });
+});
+
+describe('speed and resilience', () => {
+  it('streams a fast menu-price snapshot first, then live bills as they arrive', async () => {
+    const c = await signedIn('u-stream');
+    const r = await fetch(base + '/api/compare/stream', { method: 'POST', headers: { 'content-type': 'application/json', 'x-mealcompare': '1', cookie: c.cookie }, body: JSON.stringify({ query: 'burger', saverMode: 'super_saver' }) });
+    expect(r.headers.get('content-type')).toMatch(/ndjson/);
+    const lines = (await r.text()).trim().split('\n').map((l) => JSON.parse(l));
+    expect(lines[0].type).toBe('snapshot');
+    expect(lines[0].data.options.length).toBeGreaterThan(0);
+    expect(lines.length).toBeGreaterThan(2); // one update per bill
+    const done = lines[lines.length - 1];
+    expect(done.type).toBe('done');
+    expect(done.data.pricingStatus).toBe('done');
+    expect(done.data.options.find((o: any) => o.restaurant.id === 'r1').billStatus).toBe('live');
+    expect(done.data.options[0].reasons.length).toBeGreaterThan(0);
+    expect(fake.state.cart).toBeNull();
+  });
+  it('reuses Swiggy search results instead of searching again', async () => {
+    const c = await signedIn('u-cache');
+    await c.req('/api/search', { body: { query: 'burger' } });
+    const n1 = fake.state.calls.filter((x) => x.name === 'search_menu').length;
+    await c.req('/api/compare', { body: { query: 'burger', priceLive: false } });
+    const n2 = fake.state.calls.filter((x) => x.name === 'search_menu').length;
+    expect(n2).toBe(n1);
+  });
+  it('backs off after a Swiggy 429 instead of hammering, and says so', async () => {
+    const c = await signedIn('u-429');
+    await c.req('/api/session');
+    fake.state.http429 = 5;
+    const r = await c.req('/api/search', { body: { query: 'fries' } });
+    expect(r.status).toBe(429);
+    expect(r.json.code).toBe('RATE_LIMITED');
+    const before = fake.state.calls.length;
+    const left = fake.state.http429;
+    const r2 = await c.req('/api/search', { body: { query: 'momos' } });
+    expect(r2.json.code).toBe('RATE_LIMITED');
+    expect(fake.state.http429).toBe(left); // no request reached Swiggy during the cool-down
+    expect(fake.state.calls.length).toBe(before);
+  });
+});
+
+describe('cart = the Swiggy cart', () => {
+  it('adds, increases, decreases and removes items, always showing what Swiggy returns', async () => {
+    const c = await signedIn('u-cart');
+    let r = await c.req('/api/cart/items', { body: { restaurantId: 'r1', restaurantName: 'Burger Hut', menuItemId: 'i1', name: 'Aloo Tikki Burger' } });
+    expect(r.status).toBe(200);
+    expect(r.json.itemCount).toBe(1);
+    expect(r.json.restaurant.id).toBe('r1');
+    expect(r.json.bill.itemTotal).toBe(69);
+    r = await c.req('/api/cart/items', { body: { restaurantId: 'r1', restaurantName: 'Burger Hut', menuItemId: 'i1', name: 'Aloo Tikki Burger' } });
+    expect(r.json.items[0].quantity).toBe(2);
+    expect(r.json.bill.itemTotal).toBe(138);
+    r = await c.req('/api/cart/items', { body: { restaurantId: 'r1', restaurantName: 'Burger Hut', menuItemId: 'f1', name: 'Peri Fries' } });
+    expect(r.json.items).toHaveLength(2);
+    const key = r.json.items.find((i: any) => i.menuItemId === 'i1').key;
+    r = await c.req('/api/cart/items', { method: 'PATCH', body: { key, quantity: 1 } });
+    expect(r.json.bill.itemTotal).toBe(69 + 79);
+    r = await c.req('/api/cart/items', { method: 'PATCH', body: { key, quantity: 0 } });
+    expect(r.json.items.map((i: any) => i.menuItemId)).toEqual(['f1']);
+    // Fresh read after "refresh": same state, straight from Swiggy.
+    r = await c.req('/api/cart');
+    expect(r.json.itemCount).toBe(1);
+    expect(fake.state.cart?.items).toEqual([{ menu_item_id: 'f1', quantity: 1 }]);
+    const lastKey = r.json.items[0].key;
+    r = await c.req('/api/cart/items', { method: 'PATCH', body: { key: lastKey, quantity: 0 } });
+    expect(r.json.empty).toBe(true);
+    expect(fake.state.cart).toBeNull();
+  });
+  it('never silently replaces another restaurant\'s cart', async () => {
+    const c = await signedIn('u-cart2');
+    await c.req('/api/cart/items', { body: { restaurantId: 'r1', restaurantName: 'Burger Hut', menuItemId: 'i1', name: 'Aloo Tikki Burger' } });
+    const r = await c.req('/api/cart/items', { body: { restaurantId: 'r2', restaurantName: 'Campus Grill', menuItemId: 'i2', name: 'Classic Aloo Burger' } });
+    expect(r.status).toBe(409);
+    expect(r.json.code).toBe('CART_OTHER_RESTAURANT');
+    expect(fake.state.cart?.restaurantId).toBe('r1');
+    const r2 = await c.req('/api/cart/items', { body: { restaurantId: 'r2', restaurantName: 'Campus Grill', menuItemId: 'i2', name: 'Classic Aloo Burger', replace: true } });
+    expect(r2.json.restaurant.id).toBe('r2');
+    // With items in the cart, comparisons don't touch it: they fall back to estimates from real bills.
+    const cmp = await c.req('/api/compare', { body: { query: 'burger' } });
+    expect(cmp.json.priced).toBe(false);
+    expect(cmp.json.pricingBlockedReason).toMatch(/already has items/);
+    expect(cmp.json.options.find((o: any) => o.restaurant.id === 'r2').estimate.toPay).toBeGreaterThan(59);
+    expect(fake.state.cart?.restaurantId).toBe('r2');
+    const cl = await c.req('/api/cart', { method: 'DELETE' });
+    expect(cl.json.empty).toBe(true);
+  });
+  it('asks for choices when Swiggy needs add-ons', async () => {
+    const c = await signedIn('u-cart3');
+    fake.state.addonItems = ['i2'];
+    try {
+      const r = await c.req('/api/cart/items', { body: { restaurantId: 'r2', restaurantName: 'Campus Grill', menuItemId: 'i2', name: 'Classic Aloo Burger' } });
+      expect(r.status).toBe(422);
+      expect(r.json.code).toBe('NEEDS_CHOICES');
+      expect(fake.state.cart).toBeNull();
+    } finally { fake.state.addonItems = []; }
+  });
+});
+
+describe('smart discovery', () => {
+  it('similar but cheaper explains what is shared and what differs', async () => {
+    const c = await signedIn('u-sim');
+    const r = await c.req('/api/similar', { body: { name: 'Aloo Tikki Burger', price: 69, menuItemId: 'i1', isVeg: true } });
+    expect(r.status).toBe(200);
+    const o = r.json.options.find((x: any) => x.hit.menuItemId === 'i2');
+    expect(o.saving).toBe(10);
+    expect(o.shared).toEqual(expect.arrayContaining(['aloo', 'burger']));
+    expect(r.json.options.every((x: any) => x.hit.price < 69)).toBe(true);
+  });
+  it('best meal for a budget stays within it and leaves room for charges', async () => {
+    const c = await signedIn('u-budget');
+    const r = await c.req('/api/budget-meal', { body: { budget: 200, people: 2, query: 'burger' } });
+    expect(r.status).toBe(200);
+    expect(r.json.plans.length).toBeGreaterThan(0);
+    for (const p of r.json.plans) expect(p.menuTotal).toBeLessThanOrEqual(150);
+    expect(r.json.plans[0].lines[0].quantity).toBe(2);
+  });
+  it('quotes one exact Swiggy bill and clears the temporary cart', async () => {
+    const c = await signedIn('u-quote');
+    const r = await c.req('/api/quote', { body: { restaurantId: 'r2', restaurantName: 'Campus Grill', items: [{ menuItemId: 'i2', name: 'Classic Aloo Burger', quantity: 2 }] } });
+    expect(r.json.bill.itemTotal).toBe(118);
+    expect(fake.state.cart).toBeNull();
+  });
+  it('saves and removes favourite dishes', async () => {
+    const c = await signedIn('u-fav');
+    let r = await c.req('/api/favourites', { body: { kind: 'dish', refId: 'i1', name: 'Aloo Tikki Burger', restaurantId: 'r1', restaurantName: 'Burger Hut', price: 69 } });
+    expect(r.json).toHaveLength(1);
+    r = await c.req('/api/favourites', { body: { kind: 'dish', refId: 'i1', name: 'Aloo Tikki Burger', price: 65 } });
+    expect(r.json).toHaveLength(1);
+    expect(r.json[0].price).toBe(65);
+    r = await c.req(`/api/favourites/${r.json[0].id}`, { method: 'DELETE' });
+    expect(r.json).toHaveLength(0);
   });
 });

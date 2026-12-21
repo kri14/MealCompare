@@ -11,9 +11,10 @@ export interface McpTraceEntry {
   ms: number;
   ok: boolean;
   detail: string;
+  cached?: boolean;
 }
 
-export interface ApiError { error: string; code?: 'SIGN_IN_REQUIRED' | 'TOOL_UNAVAILABLE' | 'CART_NOT_EMPTY' | 'CART_CONSENT_REQUIRED' | 'BAD_REQUEST' | 'SWIGGY_ERROR' | 'NOT_FOUND' | 'FORBIDDEN' | 'DISABLED' | 'RATE_LIMITED'; detail?: unknown }
+export interface ApiError { error: string; code?: 'SIGN_IN_REQUIRED' | 'TOOL_UNAVAILABLE' | 'CART_NOT_EMPTY' | 'CART_CONSENT_REQUIRED' | 'BAD_REQUEST' | 'SWIGGY_ERROR' | 'NOT_FOUND' | 'FORBIDDEN' | 'DISABLED' | 'RATE_LIMITED' | 'TIMEOUT' | 'CART_OTHER_RESTAURANT' | 'NEEDS_CHOICES'; detail?: unknown }
 
 export interface SwiggyAddress { id: string; label: string; area: string; tag?: string }
 
@@ -39,6 +40,11 @@ export interface Intent {
   avoid: string[];
   source: 'ai' | 'rules';
   summary: string;
+  /** dish: compare one dish; similar: cheaper alternatives to a dish; budget_meal: best meal within a budget */
+  kind?: 'dish' | 'similar' | 'budget_meal';
+  people?: number;
+  situation?: 'late_night' | 'quick_lunch' | 'filling' | 'comfort' | 'treat';
+  similarTo?: string;
 }
 
 export interface MenuHit {
@@ -111,6 +117,10 @@ export interface ComparisonOption {
   bill: Bill | null;           // null when a live bill could not be produced
   billStatus: 'live' | 'menu_only' | 'error';
   billNote?: string;
+  /** Present when no live bill: a payable estimate derived from a real Swiggy bill at this kitchen. */
+  estimate?: { toPay: number; basis: string } | null;
+  /** Plain-language reasons this option ranks where it does, built only from Swiggy facts shown on screen. */
+  reasons?: string[];
   nudge: OfferNudge | null;
   promo: PartnerPromo | null;
   sponsored: boolean;
@@ -139,6 +149,10 @@ export interface CompareResponse {
   order: Record<CompareTab, string[]>;
   nearestAvailable: boolean;
   priced: boolean;
+  /** idle: live pricing not requested; running: bills are still arriving; done; blocked: see pricingBlockedReason */
+  pricingStatus: 'idle' | 'running' | 'done' | 'blocked';
+  pricedCount: number;
+  pricingTarget: number;
   pricingBlockedReason?: string;
   spread: { min: number; max: number } | null;
   weeklyBudgetLeft: number | null;
@@ -243,3 +257,79 @@ export interface HandoffResult {
 
 export interface ChatTurn { role: 'user' | 'assistant'; text: string }
 export interface ChatResponse { reply: string; intent: Intent; compare: CompareResponse | null }
+
+// ---------- Cart (mirrors the user's Swiggy cart) ----------
+export interface CartLine {
+  key: string;               // identifies the line (item + chosen customisation)
+  menuItemId: string;
+  name: string;
+  quantity: number;
+  total: number;             // Swiggy's line total after item-level discounts
+  listTotal: number | null;  // pre-discount line total when Swiggy shows a strike-off
+  isVeg: boolean | null;
+  inStock: boolean;
+  imageUrl: string | null;
+  customisation: string | null;
+}
+export interface CartState {
+  empty: boolean;
+  restaurant: { id: string; name: string } | null;
+  items: CartLine[];
+  itemCount: number;
+  bill: Bill | null;
+  issue: string | null;      // e.g. "Restaurant is closed", straight from Swiggy
+  addressId: string | null;
+  updatedAt: number;
+}
+export interface CartLineInput {
+  restaurantId: string;
+  restaurantName: string;
+  menuItemId: string;
+  name: string;
+  quantity?: number;
+  variants?: unknown[];
+  variantsV2?: unknown[];
+  addons?: unknown[];
+}
+export interface CartChoice { id: string; name: string; price: number; isDefault: boolean }
+export interface CartItemOptions {
+  available: boolean;
+  format: 'variants' | 'variantsV2' | null;
+  variantGroups: { groupId: string; name: string; min: number; max: number; choices: CartChoice[] }[];
+  addonGroups: { groupId: string; name: string; min: number; max: number; choices: CartChoice[] }[];
+  note: string | null;
+}
+
+// ---------- Smart discovery ----------
+export interface SimilarOption {
+  hit: MenuHit;
+  restaurant: RestaurantInfo | null;
+  similarity: number;            // 0..1 share of name words in common
+  shared: string[];              // words both dishes share
+  differs: string[];             // words only in the alternative
+  saving: number | null;         // menu-price saving vs the reference
+  estimate: { toPay: number; basis: string } | null;
+}
+export interface SimilarResult {
+  reference: { name: string; price: number | null; basis: string };
+  options: SimilarOption[];
+  note: string | null;
+  trace: McpTraceEntry[];
+}
+export interface MealPlan {
+  restaurant: RestaurantInfo;
+  lines: { hit: MenuHit; quantity: number }[];
+  menuTotal: number;
+  estimate: { toPay: number; basis: string } | null;
+  reasons: string[];
+}
+export interface BudgetMealResult {
+  budget: number;
+  people: number;
+  query: string;
+  plans: MealPlan[];
+  headroomNote: string;
+  trace: McpTraceEntry[];
+}
+export interface QuoteResult { bill: Bill | null; note: string | null; trace: McpTraceEntry[] }
+export interface Favourite { id: string; kind: 'dish' | 'restaurant'; refId: string; name: string; restaurantId: string | null; restaurantName: string | null; price: number | null; imageUrl: string | null; createdAt: number }

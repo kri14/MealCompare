@@ -6,13 +6,17 @@ import { listTools, callTool, type Trace } from '../swiggy/mcpClient.js';
 import { cartIsEmpty, flushCart, flushCartSafely, getAddresses, getCart, getCartAfterCleanup, getOrders, parseBill, priceAt, searchMenu, CartNotEmptyError } from '../swiggy/food.js';
 import { updateSession, type SessionRow } from '../security/session.js';
 import { extractFlavours } from '../compare/engine.js';
-import { runCompare, withCartLock, clearCompareCache } from '../compare/service.js';
+import { runCompare, startCompare, withCartLock, clearCompareCache } from '../compare/service.js';
 import { parseIntent, aiEnabled, chatReply } from '../ai/intent.js';
 import { track, type EventType } from '../features/events.js';
 import * as profile from '../features/profile.js';
 import * as groups from '../features/groups.js';
 import { analyticsSummary, campusTrends } from '../features/analytics.js';
 import { ah, HttpError, num, str } from './http.js';
+import { similarButCheaper, bestMealForBudget, quote } from '../features/smart.js';
+import { listFavourites, removeFavourite, saveFavourite } from '../features/favourites.js';
+import { addToCart, clearCart, itemOptions, readCart, setQuantity, CartOtherRestaurantError } from '../features/cart.js';
+import { NeedsChoicesError } from '../swiggy/food.js';
 import type { CheaperTwinResult, CompareRequest, CompareResponse, HandoffResult, PastOrder, SaverMode, SessionStatus, SwiggyAddress } from '../../shared/types.js';
 
 export const apiRouter = Router();
@@ -158,6 +162,144 @@ apiRouter.post('/compare', ah(async (req, res) => {
   trackCompare(s, r, addr.area);
   res.json(r);
 }));
+
+/**
+ * Streaming compare (NDJSON). The first line arrives as soon as Swiggy's menus are read (menu prices and estimates);
+ * a new snapshot follows each live bill, so the screen fills in progressively instead of waiting 10-20 seconds.
+ */
+apiRouter.post('/compare/stream', ah(async (req, res) => {
+  const s = req.session;
+  requireSignIn(s);
+  const body = compareRequest(req.body, s);
+  const addr = await currentAddress(s);
+  const ctx = { weeklyBudgetLeft: await weeklyLeft(s).catch(() => null) };
+  const h = await startCompare(s, body, addr.id, ctx);
+  res.status(200).setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Accel-Buffering', 'no');
+  let closed = false;
+  const write = (type: string, data?: unknown) => { if (!closed) res.write(JSON.stringify({ type, data }) + '\n'); };
+  const onUpdate = () => write('snapshot', h.snapshot());
+  write('snapshot', h.snapshot());
+  h.events.on('update', onUpdate);
+  req.on('close', () => { closed = true; h.events.off('update', onUpdate); });
+  await h.settled.catch(() => undefined);
+  h.events.off('update', onUpdate);
+  const final = h.snapshot();
+  trackCompare(s, final, addr.area);
+  write('done', final);
+  if (!closed) res.end();
+}));
+
+// ---------- Cart: always the user's real Swiggy cart ----------
+const arr = (v: unknown) => (Array.isArray(v) ? v.slice(0, 20) : undefined);
+function cartErr(e: unknown): never {
+  if (e instanceof CartOtherRestaurantError) throw new HttpError(409, e.message, 'CART_OTHER_RESTAURANT', { current: e.current });
+  if (e instanceof NeedsChoicesError) throw new HttpError(422, 'Pick the size or add-ons Swiggy needs for this dish.', 'NEEDS_CHOICES');
+  throw e;
+}
+apiRouter.get('/cart', ah(async (req, res) => {
+  const s = req.session; requireSignIn(s);
+  const addr = await currentAddress(s);
+  res.json(await readCart(s, addr.id, req.query.fresh !== '0'));
+}));
+apiRouter.post('/cart/items', ah(async (req, res) => {
+  const s = req.session; requireSignIn(s);
+  const b = req.body || {};
+  const input = {
+    restaurantId: str(b.restaurantId, 40), restaurantName: str(b.restaurantName, 120), menuItemId: str(b.menuItemId, 40), name: str(b.name, 160),
+    quantity: Math.max(1, Math.min(20, num(b.quantity) ?? 1)), variants: arr(b.variants), variantsV2: arr(b.variantsV2), addons: arr(b.addons),
+  };
+  if (!input.restaurantId || !input.menuItemId) throw new HttpError(400, 'restaurantId and menuItemId are required');
+  const addr = await currentAddress(s);
+  const cart = await addToCart(s, addr.id, input, { replace: !!b.replace }).catch(cartErr);
+  clearCompareCache(s.id); // live pricing needs an empty cart; comparisons now fall back to estimates
+  track(s, 'cart_add', { payload: { restaurantId: input.restaurantId, quantity: input.quantity } });
+  res.json(cart);
+}));
+apiRouter.patch('/cart/items', ah(async (req, res) => {
+  const s = req.session; requireSignIn(s);
+  const key = str(req.body?.key, 2000);
+  const q = num(req.body?.quantity);
+  if (!key || q == null) throw new HttpError(400, 'key and quantity are required');
+  const addr = await currentAddress(s);
+  const cart = await setQuantity(s, addr.id, key, q).catch(cartErr);
+  if (cart.empty) clearCompareCache(s.id);
+  track(s, q === 0 ? 'cart_remove' : 'cart_quantity', { payload: { quantity: q } });
+  res.json(cart);
+}));
+apiRouter.delete('/cart', ah(async (req, res) => {
+  const s = req.session; requireSignIn(s);
+  const addr = await currentAddress(s);
+  const cart = await clearCart(s, addr.id);
+  clearCompareCache(s.id);
+  track(s, 'cart_clear');
+  res.json(cart);
+}));
+apiRouter.get('/cart/options', ah(async (req, res) => {
+  const s = req.session; requireSignIn(s);
+  const restaurantId = str(req.query.restaurantId, 40), menuItemId = str(req.query.menuItemId, 40), name = str(req.query.name, 160);
+  if (!restaurantId || !menuItemId || !name) throw new HttpError(400, 'restaurantId, menuItemId and name are required');
+  const addr = await currentAddress(s);
+  res.json(await itemOptions(s, addr.id, restaurantId, menuItemId, name));
+}));
+apiRouter.post('/cart/checkout-intent', ah(async (req, res) => {
+  const s = req.session; requireSignIn(s);
+  track(s, 'checkout_intent', { payload: { toPay: num(req.body?.toPay) ?? null } });
+  res.json({ ok: true });
+}));
+
+// ---------- Smart discovery ----------
+apiRouter.post('/similar', ah(async (req, res) => {
+  const s = req.session; requireSignIn(s);
+  const name = str(req.body?.name, 120);
+  if (!name) throw new HttpError(400, 'Which dish?');
+  const addr = await currentAddress(s);
+  const prefs = profile.getPreferences(s.user_key!);
+  const r = await similarButCheaper(s, addr.id, {
+    name, price: num(req.body?.price) ?? null, isVeg: typeof req.body?.isVeg === 'boolean' ? req.body.isVeg : null,
+    menuItemId: str(req.body?.menuItemId, 40) || undefined, vegOnly: !!req.body?.vegOnly || prefs.vegOnly,
+  });
+  track(s, 'similar', { query: name, payload: { found: r.options.length } });
+  res.json(r);
+}));
+apiRouter.post('/budget-meal', ah(async (req, res) => {
+  const s = req.session; requireSignIn(s);
+  const budget = num(req.body?.budget);
+  if (!budget || budget < 50 || budget > 5000) throw new HttpError(400, 'Give a budget between ₹50 and ₹5,000');
+  const addr = await currentAddress(s);
+  const prefs = profile.getPreferences(s.user_key!);
+  const r = await bestMealForBudget(s, addr.id, {
+    budget, people: Math.round(num(req.body?.people) ?? 1), query: str(req.body?.query, 60) || 'thali',
+    vegOnly: req.body?.vegOnly ?? prefs.vegOnly,
+  });
+  track(s, 'budget_meal', { query: r.query, payload: { budget, people: r.people, plans: r.plans.length } });
+  res.json(r);
+}));
+apiRouter.post('/quote', ah(async (req, res) => {
+  const s = req.session; requireSignIn(s);
+  if (!s.cart_consent) throw new HttpError(409, 'Allow MealCompare to use your empty Swiggy cart to get the live bill.', 'CART_CONSENT_REQUIRED');
+  const restaurantId = str(req.body?.restaurantId, 40), restaurantName = str(req.body?.restaurantName, 120);
+  const lines = (Array.isArray(req.body?.items) ? req.body.items : []).slice(0, 8)
+    .map((i: any) => ({ menuItemId: str(i?.menuItemId, 40), name: str(i?.name, 160), quantity: Math.max(1, Math.min(10, Math.round(num(i?.quantity) ?? 1))) }))
+    .filter((i: { menuItemId: string }) => i.menuItemId);
+  if (!restaurantId || !lines.length) throw new HttpError(400, 'restaurantId and items are required');
+  const addr = await currentAddress(s);
+  res.json(await quote(s, addr.id, { id: restaurantId, name: restaurantName }, lines));
+}));
+
+// ---------- Saved dishes and restaurants ----------
+apiRouter.get('/favourites', ah(async (req, res) => { requireSignIn(req.session); res.json(listFavourites(req.session.user_key!)); }));
+apiRouter.post('/favourites', ah(async (req, res) => {
+  const s = req.session; requireSignIn(s);
+  const b = req.body || {};
+  const kind = b.kind === 'restaurant' ? 'restaurant' : 'dish';
+  const refId = str(b.refId, 40), name = str(b.name, 160);
+  if (!refId || !name) throw new HttpError(400, 'refId and name are required');
+  track(s, 'favourite', { payload: { kind } });
+  res.json(saveFavourite(s.user_key!, { kind, refId, name, restaurantId: str(b.restaurantId, 40) || null, restaurantName: str(b.restaurantName, 120) || null, price: num(b.price) ?? null, imageUrl: str(b.imageUrl, 400) || null }));
+}));
+apiRouter.delete('/favourites/:id', ah(async (req, res) => { requireSignIn(req.session); res.json(removeFavourite(req.session.user_key!, str(req.params.id, 40))); }));
 
 // ---------- Smart Offer Optimiser: real add-on items that close the gap to a coupon threshold ----------
 apiRouter.get('/topups', ah(async (req, res) => {

@@ -5,7 +5,8 @@ import type { SessionRow } from '../security/session.js';
 export type EventType =
   | 'search' | 'compare' | 'compare_priced' | 'tab_view' | 'option_open' | 'nudge_shown' | 'nudge_accepted'
   | 'sponsored_impression' | 'sponsored_click' | 'promo_impression' | 'handoff' | 'saver_mode' | 'cheaper_twin'
-  | 'group_created' | 'group_priced' | 'chat';
+  | 'group_created' | 'group_priced' | 'chat'
+  | 'cart_add' | 'cart_quantity' | 'cart_remove' | 'cart_clear' | 'checkout_intent' | 'similar' | 'budget_meal' | 'favourite';
 
 export function track(s: SessionRow | null, type: EventType, data: { query?: string; area?: string; payload?: unknown } = {}) {
   try {

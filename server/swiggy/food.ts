@@ -3,7 +3,7 @@
 import { updateSession } from '../security/session.js';
 import type { SessionRow } from '../security/session.js';
 import { callTool, hasTool, type Trace } from './mcpClient.js';
-import { normaliseMenuItems, restaurantFromMenuItem, restaurantFromSearch, toNumber, isSwiggyAd, parseOrderTime } from '../compare/engine.js';
+import { estimateSaving, parseCouponTerms, normaliseMenuItems, restaurantFromMenuItem, restaurantFromSearch, toNumber, isSwiggyAd, parseOrderTime } from '../compare/engine.js';
 import type { Bill, MenuHit, PastOrder, RestaurantInfo, SwiggyAddress } from '../../shared/types.js';
 
 /** Coarse, non-identifying area label: the city/pincode tail of the address line. */
@@ -134,9 +134,13 @@ export async function priceAt(s: SessionRow, addressId: string, restaurant: { id
     applicable: !!c.applicable,
   }));
   if (bill && !bill.couponCode) {
-    // Try up to two applicable coupons and keep the one with the lowest payable.
+    // Apply only the applicable coupon with the biggest estimated saving (one extra call, not one per coupon).
     let best = bill;
-    for (const c of coupons.filter((x) => x.applicable && x.code).slice(0, 2)) {
+    const itemTotal = bill.itemTotal;
+    const ranked = coupons.filter((x) => x.applicable && x.code)
+      .map((c) => ({ c, est: estimateSaving(parseCouponTerms(`${c.title} ${c.text}`), itemTotal) ?? 0 }))
+      .sort((a, b) => b.est - a.est).map((x) => x.c);
+    for (const c of ranked.slice(0, 1)) {
       try {
         const applied = await callTool(s, 'apply_food_coupon', { couponCode: c.code, addressId }, { trace, stage: 2, label: `Apply ${c.code}` });
         const b = parseBill(applied) || parseBill(await getCart(s, addressId, trace));

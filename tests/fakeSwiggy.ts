@@ -17,6 +17,8 @@ export interface FakeState {
   addonItems: string[];
   /** Number of upcoming flush_food_cart calls that fail (simulates a Swiggy rate limit). */
   flushFailures: number;
+  /** Number of upcoming HTTP requests answered with 429 Too Many Requests. */
+  http429: number;
 }
 
 const MENU = [
@@ -74,7 +76,7 @@ function handle(s: FakeState, name: string, a: any): any {
       s.cart.coupon = a.couponCode;
       return { data: cartView(s).data };
     case 'flush_food_cart':
-      if (s.flushFailures > 0) { s.flushFailures--; return { success: false, error: { message: 'Too many requests' } }; }
+      if (s.flushFailures > 0) { s.flushFailures--; return { success: false, error: { message: 'Cart service temporarily unavailable' } }; }
       s.cart = null; return { message: 'Cart cleared' };
     case 'get_food_orders': return { orders: [{ orderId: 'o1', restaurantId: 'r1', restaurantName: 'Burger Hut', orderTotal: '₹180', orderStatus: 'Delivered', orderType: 'regular', orderedItems: 'Aloo Tikki Burger (1)', orderedTime: new Date(Date.now() - 3600_000).toISOString(), isActiveOrder: false, actions: [] }] };
     case 'get_restaurant_menu': return { categories: [{ title: 'Desserts', items: [{ id: 'd1', name: 'Brownie', price: 89, inStock: 1, isVeg: true }, { id: 'd2', name: 'Cookie', price: 25, inStock: 1, isVeg: true }] }] };
@@ -83,9 +85,10 @@ function handle(s: FakeState, name: string, a: any): any {
 }
 
 export async function startFakeSwiggy(port: number) {
-  const state: FakeState = { cart: null, calls: [], hideTools: [], addonItems: [], flushFailures: 0 };
+  const state: FakeState = { cart: null, calls: [], hideTools: [], addonItems: [], flushFailures: 0, http429: 0 };
   const server = http.createServer(async (req, res) => {
     if (!req.url?.startsWith('/food')) { res.statusCode = 404; return res.end(); }
+    if (state.http429 > 0 && req.method === 'POST') { state.http429--; res.statusCode = 429; return res.end('Too Many Requests'); }
     if (req.headers.authorization !== 'Bearer good-token') { res.statusCode = 401; res.setHeader('content-type', 'application/json'); return res.end('{"error":"invalid_token"}'); }
     const mcp = new Server({ name: 'fake-swiggy-food', version: '0.0.1' }, { capabilities: { tools: {} } });
     mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS.filter((t: any) => !state.hideTools.includes(t.name)) }));

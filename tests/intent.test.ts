@@ -18,3 +18,14 @@ describe('rules-based intent parser (used when no AI key is configured)', () => 
     expect(parseIntentRules('biryani without egg').avoid).toEqual(['egg']);
   });
 });
+
+describe('natural-language intents from the brief', () => {
+  it('understands budget, spice, similarity, people and situations', () => {
+    expect(parseIntentRules('spicy burger under ₹200')).toMatchObject({ dish: 'spicy burger', budget: 200, flavour: 'spicy', kind: 'dish' });
+    expect(parseIntentRules('something like paneer tikka but cheaper')).toMatchObject({ kind: 'similar', similarTo: 'paneer tikka' });
+    expect(parseIntentRules('filling dinner for two under ₹400')).toMatchObject({ kind: 'budget_meal', people: 2, budget: 400, situation: 'filling' });
+    expect(parseIntentRules('quick lunch')).toMatchObject({ kind: 'budget_meal', situation: 'quick_lunch', maxEtaMin: 30 });
+    expect(parseIntentRules('2 burgers with fries')).toMatchObject({ dish: 'burger', quantity: 2, extras: ['fries'] });
+    expect(parseIntentRules('burger under rs 150').budget).toBe(150);
+  });
+});

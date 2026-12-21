@@ -7,9 +7,23 @@ import type { Intent } from '../../shared/types.js';
 const NUM_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
 const FILLER = /\b(i\s*(?:want|need|am craving|crave)|craving|get me|show me|find|order|some|something|please|tonight|today|now|cheap|cheapest|best|good|nearby|near me|for me|for dinner|for lunch|for breakfast|a|an|the|i have|left|have|budget|of|and|only|delivered|to my hostel|hostel)\b/gi;
 
+const MEAL_WORDS = /^(dinner|lunch|breakfast|meal|food|snack|snacks|something|anything|treat|late night snack|midnight snack)$/;
+const SITUATIONS: [RegExp, Intent['situation']][] = [
+  [/\b(late[\s-]?night|midnight|after 11|night snack)\b/, 'late_night'],
+  [/\b(quick lunch|quick bite|in a hurry|fast lunch)\b/, 'quick_lunch'],
+  [/\b(filling|heavy|hearty|full meal|stomach full)\b/, 'filling'],
+  [/\b(comfort food|comforting|homely|ghar ka)\b/, 'comfort'],
+  [/\b(treat|celebrat\w*|party)\b/, 'treat'],
+];
+
 export function parseIntentRules(text: string): Intent {
-  let t = ` ${text.toLowerCase().replace(/rs\.?|inr/g, '₹')} `;
+  let t = ` ${text.toLowerCase().replace(/\brs\.?\s*(?=\d)|\binr\s*(?=\d)/g, '₹')} `; // not the "rs" in "burgers"
   const pick = (re: RegExp) => { const m = t.match(re); if (m) t = t.replace(m[0], ' '); return m; };
+  // "something like paneer tikka but cheaper", "cheaper than X", "similar to X"
+  const likeM = pick(/(?:something\s+)?(?:like|similar to)\s+(?:a\s+|an\s+|the\s+)?([a-z][a-z\s'-]{2,40}?)\s+but\s+cheaper\b/) || pick(/\bcheaper\s+(?:than|version of|alternative to)\s+([a-z][a-z\s'-]{2,40}?)(?=\s+(?:under|below|in|within|for|with)\b|\s*$)/) || pick(/\bsimilar to\s+([a-z][a-z\s'-]{2,40}?)(?=\s+(?:under|below|in|within|for|with)\b|\s*$)/);
+  const peopleM = pick(/\bfor\s+(two|three|four|five|six|\d)\s*(?:people|persons|of us|friends)?\b/) || pick(/\b(two|three|four|\d)\s+(?:people|persons|of us)\b/);
+  const situation = SITUATIONS.find(([re]) => re.test(t))?.[1];
+  if (situation) for (const [re] of SITUATIONS) t = t.replace(re, ' ');
   const budgetM = pick(/(?:under|below|within|less than|upto|up to|max|budget(?: of)?|for)\s*₹?\s*(\d{2,5})\b/) || pick(/₹\s*(\d{2,5})\b/);
   const etaM = pick(/(?:in|within|under)\s*(\d{1,3})\s*(?:min|mins|minutes)\b/) || pick(/\b(\d{1,3})\s*(?:min|mins|minutes)\b/);
   const nonVeg = /\bnon[\s-]?veg\b/.test(t);
@@ -19,24 +33,38 @@ export function parseIntentRules(text: string): Intent {
   t = t.replace(/\b(?:no|without|avoid)\s+([a-z]+)/g, (_, w) => { avoid.push(w); return ' '; });
   const parts = t.split(/\s*(?:\bwith\b|\bplus\b|\+|,|&|\band\b)\s*/).map((p) => p.replace(FILLER, ' ').replace(/[^a-z0-9\s'-]/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
   let quantity = 1;
-  let dish = parts[0] || text.trim();
+  let dish = parts[0] || "";
   const qm = dish.match(/^(\d+|one|two|three|four|five|six)\s+(.*)$/);
   if (qm) { quantity = Number(qm[1]) || NUM_WORDS[qm[1]] || 1; dish = qm[2]; }
   dish = dish.replace(/s$/, '') || dish;
   const flavourM = dish.match(/\b(spicy|cheese|cheesy|paneer|chicken|aloo|tikki|korean|peri peri|mutton|egg|mushroom|tandoori|butter)\b/);
   const extras = parts.slice(1).map((p) => p.replace(/^(\d+|one|two)\s+/, '').trim()).filter(Boolean).slice(0, 4);
   const budget = budgetM ? Number(budgetM[1]) : undefined;
-  const maxEtaMin = etaM ? Number(etaM[1]) : undefined;
+  const maxEtaMin = etaM ? Number(etaM[1]) ?? undefined : situation === 'quick_lunch' ? 30 : undefined;
+  const people = peopleM ? Number(peopleM[1]) || NUM_WORDS[peopleM[1]] || undefined : undefined;
+  const similarTo = likeM ? likeM[1].trim().replace(/s$/, '') : undefined;
+  const vague = !dish || MEAL_WORDS.test(dish);
+  // Budget meals: "filling dinner for two under ₹400", "dinner under 200": the student wants a meal, not one dish.
+  const kind: Intent['kind'] = similarTo ? 'similar' : (vague || (people && people > 1) || situation === 'filling') && (budget || people || situation) ? 'budget_meal' : 'dish';
+  const finalDish = similarTo || (vague ? '' : dish) || (situation ? SITUATION_QUERY[situation] : '') || text.trim();
   return {
-    dish: dish || text.trim(),
+    dish: finalDish,
     flavour: flavourM ? flavourM[1].replace(' ', '-') : undefined,
     vegOnly, budget, maxEtaMin, quantity, extras, avoid, source: 'rules',
-    summary: describe({ dish, vegOnly, budget, maxEtaMin, extras, quantity }),
+    kind, people, situation, similarTo,
+    summary: describe({ dish: finalDish, vegOnly, budget, maxEtaMin, extras, quantity, people, kind }),
   };
 }
 
-function describe(i: { dish: string; vegOnly: boolean; budget?: number; maxEtaMin?: number; extras: string[]; quantity: number }) {
+/** Swiggy search terms used when the student describes a situation rather than a dish. */
+export const SITUATION_QUERY: Record<NonNullable<Intent['situation']>, string> = {
+  late_night: 'maggi', quick_lunch: 'thali', filling: 'thali', comfort: 'dal khichdi', treat: 'brownie',
+};
+
+function describe(i: { dish: string; vegOnly: boolean; budget?: number; maxEtaMin?: number; extras: string[]; quantity: number; people?: number; kind?: Intent['kind'] }) {
   return [
+    i.kind === 'similar' ? 'cheaper alternatives to' : i.kind === 'budget_meal' ? 'a meal' : '',
+    i.people && i.people > 1 ? `for ${i.people}` : '',
     `${i.quantity > 1 ? i.quantity + ' × ' : ''}${i.vegOnly ? 'veg ' : ''}${i.dish}`,
     i.extras.length ? `with ${i.extras.join(', ')}` : '',
     i.budget ? `under ₹${i.budget}` : '',
@@ -52,10 +80,18 @@ function ai() {
 }
 export const aiEnabled = () => !!config.geminiApiKey;
 
+const aiCache = new Map<string, Intent>();
+/** True when the deterministic parser already understood the message well; then no AI round-trip is spent. */
+function rulesAreConfident(i: Intent, text: string) {
+  return i.kind !== 'dish' || (i.dish.split(' ').length <= 3 && i.dish.length >= 3 && text.length <= 60);
+}
+
 export async function parseIntent(text: string): Promise<Intent> {
   const fallback = parseIntentRules(text);
   const g = ai();
-  if (!g) return fallback;
+  if (!g || rulesAreConfident(fallback, text)) return fallback;
+  const cached = aiCache.get(text.toLowerCase());
+  if (cached) return cached;
   try {
     const res = await Promise.race([
       g.models.generateContent({
@@ -89,8 +125,11 @@ export async function parseIntent(text: string): Promise<Intent> {
       avoid: (j.avoid || []).map(String).slice(0, 5),
       source: 'ai',
       summary: '',
+      kind: fallback.kind, people: fallback.people, situation: fallback.situation, similarTo: fallback.similarTo,
     };
     intent.summary = describe(intent);
+    if (aiCache.size > 500) aiCache.clear();
+    aiCache.set(text.toLowerCase(), intent);
     return intent;
   } catch {
     return fallback;
