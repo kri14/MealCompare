@@ -37,7 +37,7 @@ export function SaverModeControl({ value, onChange, compact }: { value: SaverMod
       <div role="radiogroup" aria-label="Saver Mode" className="grid grid-cols-3 gap-1 rounded-xl bg-wash p-1">
         {SAVER_MODES.map((m) => (
           <button key={m.id} role="radio" aria-checked={m.id === value} onClick={() => onChange(m.id)}
-            className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-1 text-[12.5px] font-bold transition-all sm:text-[13px] ${m.id === value ? 'bg-white text-ink shadow-[0_1px_4px_rgba(0,0,0,0.12)]' : 'text-mute'}`}>
+            className={`flex min-h-10 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 text-[12.5px] font-bold transition-all sm:text-[13px] ${m.id === value ? 'bg-white text-ink shadow-[0_1px_4px_rgba(0,0,0,0.12)]' : 'text-mute'}`}>
             <m.icon size={14} className={m.id === value ? 'text-swiggy' : ''} />{m.label}
           </button>
         ))}

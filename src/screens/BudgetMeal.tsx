@@ -7,7 +7,8 @@ import { useSession } from '../lib/session';
 import { useCart } from '../lib/cart';
 import { TraceButton } from '../ui/shared';
 import { Button, Chip, Empty, ErrorNote, Img, InfoNote, Rating, Skeleton, Spinner, VegMark } from '../ui/kit';
-import type { BudgetMealResult, MealPlan } from '../../shared/types';
+import type { Bill, BudgetMealResult, MealPlan, QuoteResult } from '../../shared/types';
+import { BillBreakdown } from '../ui/bill';
 
 const SITUATIONS: Record<string, { title: string; query: string }> = {
   quick_lunch: { title: 'Quick lunch', query: 'thali' },
@@ -46,7 +47,7 @@ export default function BudgetMeal({ params }: { params: URLSearchParams }) {
         <button onClick={() => (history.length > 1 ? history.back() : go('/'))} aria-label="Back" className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-wash"><ArrowLeft size={22} /></button>
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-[13px] font-semibold text-mute"><Wallet size={14} />Best meal for my budget</p>
-          <h1 className="text-[22px] font-extrabold capitalize leading-tight text-ink md:text-[26px]">{preset?.title || query} under {rupees(budget)}{people > 1 ? ` for ${people}` : ''}</h1>
+          <h1 className="text-[22px] font-extrabold leading-tight text-ink md:text-[26px]"><span className="capitalize">{preset?.title || query}</span> · {rupees(budget)}{people > 1 ? ` for ${people} people` : ''}</h1>
         </div>
       </div>
 
@@ -80,6 +81,16 @@ function PlanCard({ p }: { p: MealPlan }) {
   const { add } = useCart();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [quote, setQuote] = useState<{ bill: Bill | null; note: string | null } | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const [qErr, setQErr] = useState<string | null>(null);
+  const getQuote = async () => {
+    setQuoting(true); setQErr(null);
+    try {
+      const r = await api<QuoteResult>('/quote', { body: { restaurantId: p.restaurant.id, restaurantName: p.restaurant.name, items: p.lines.map((l) => ({ menuItemId: l.hit.menuItemId, name: l.hit.name, quantity: l.quantity })) } });
+      setQuote({ bill: r.bill, note: r.note });
+    } catch (e) { setQErr((e as Error).message); } finally { setQuoting(false); }
+  };
   const addAll = async () => {
     setBusy(true);
     for (const l of p.lines) {
@@ -109,7 +120,11 @@ function PlanCard({ p }: { p: MealPlan }) {
         ))}
       </ul>
       {p.reasons.length > 0 && <ul className="mt-3 list-disc space-y-0.5 pl-5 text-[12.5px] text-ink-2">{p.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+      {quote?.bill && <div className="mt-3 rounded-xl border border-line p-3"><p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-good">Swiggy bill · cart-verified</p><BillBreakdown bill={quote.bill} footnote={false} /></div>}
+      {quote && !quote.bill && <p className="mt-3 text-[12.5px] text-mute">{quote.note || 'Swiggy did not return a bill for this meal.'}</p>}
+      {qErr && <div className="mt-3"><ErrorNote>{qErr}</ErrorNote></div>}
       <div className="mt-auto pt-3">
+        {!quote?.bill && <Button variant="outline" className="mb-2 w-full" disabled={quoting} onClick={() => void getQuote()}>{quoting ? <Spinner /> : null}Get exact bill</Button>}
         {done ? <Button variant="outline" className="w-full" onClick={() => go('/cart')}>Added · View cart</Button>
           : <Button className="w-full" disabled={busy} onClick={() => void addAll()}>{busy ? <Spinner /> : null}Add meal to cart</Button>}
       </div>

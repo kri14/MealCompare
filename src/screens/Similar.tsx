@@ -34,7 +34,7 @@ export default function Similar({ params }: { params: URLSearchParams }) {
         <button onClick={() => (history.length > 1 ? history.back() : go('/'))} aria-label="Back" className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-wash"><ArrowLeft size={22} /></button>
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-[13px] font-semibold text-mute"><Scale size={14} />Similar but cheaper</p>
-          <h1 className="text-[22px] font-extrabold capitalize leading-tight text-ink md:text-[26px]">Like “{name}”, for less</h1>
+          <h1 className="text-[22px] font-extrabold leading-tight text-ink md:text-[26px]">Like “{name}”, for less</h1>
         </div>
       </div>
       {!name && <Empty title="Pick a dish first" body="Open any dish in a comparison and tap “Similar but cheaper”, or search “something like paneer tikka but cheaper”." />}

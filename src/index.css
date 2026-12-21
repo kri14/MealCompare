@@ -47,3 +47,6 @@
 input[type="range"].saver { -webkit-appearance: none; appearance: none; height: 6px; border-radius: 9999px; background: linear-gradient(90deg, #1BA672, #FF5200 50%, #3D4152); outline: none; }
 input[type="range"].saver::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 3px solid #FF5200; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
 input[type="range"].saver::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 3px solid #FF5200; }
+
+/* Grid children may shrink below their content width (prevents sideways overflow on phones). */
+.grid > * { min-width: 0; }

@@ -31,7 +31,7 @@ export default function Usual() {
 
   return (
     <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
-      <section>
+      <section className="min-w-0">
         <h1 className="text-[26px] font-extrabold tracking-[-0.02em] text-ink">Compare My Usual Order</h1>
         <p className="mb-5 mt-1 text-[15px] text-mute">Minimum orders, free-delivery thresholds and coupons change with the whole meal. Compare the full bill, not one item.</p>
         <div className="rounded-3xl border border-line p-4 md:p-5">

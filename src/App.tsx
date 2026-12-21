@@ -90,7 +90,7 @@ function AddressButton() {
 
 function Shell({ children, path }: { children: ReactNode; path: string }) {
   const { status } = useSession();
-  const active = (p: string) => (p === '/' ? ['/', '/search', '/compare', '/similar', '/meal'].includes(path) : path.startsWith(p));
+  const active = (p: string) => (p === '/' ? ['/', '/search', '/compare', '/similar', '/meal'].includes(path) : path === p || path.startsWith(p + '/'));
   return (
     <div className="min-h-screen bg-white">
       <header className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">

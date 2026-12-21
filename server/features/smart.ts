@@ -95,7 +95,7 @@ export async function bestMealForBudget(
       const estimate = estimatePayable(s.id, addressId, rid, menuTotal);
       const reasons = [
         FILLING.test(main.name) ? `"${main.name}" is a full-meal dish` : `"${main.name}" fits the budget`,
-        `${people > 1 ? `${people} × ` : ''}₹${main.price} menu${side ? ` + ${side.name} ₹${side.price}` : ''} = ₹${menuTotal}`,
+        people > 1 || side ? `${people > 1 ? `${people} × ` : ''}₹${main.price}${side ? ` + ${side.name} ₹${side.price}` : ''} = ₹${menuTotal} on the menu` : '',
         r.rating != null ? `Rated ${r.rating}★${r.totalRatings ? ` (${r.totalRatings})` : ''}` : '',
         r.etaRange ? `Delivery ${r.etaRange.toLowerCase()}` : '',
       ].filter(Boolean);
