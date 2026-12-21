@@ -63,7 +63,7 @@ Other commands: `npm test` runs the automated tests, and `npm run lint` runs the
 
 ## How live pricing stays safe
 
-- Swiggy works out delivery, taxes and coupons only inside a cart, so MealCompare uses the student's cart **only with consent**, **only when it is empty**, one kitchen at a time behind a lock, and **always flushes it** (with retries).
+- Swiggy works out delivery, taxes and coupons only inside a cart, so MealCompare uses the student's cart **only with consent**, **only when it is empty**, one kitchen at a time behind a lock, and **always flushes it** (with retries). If Swiggy refuses even the retries (rate limit), MealCompare remembers that restaurant and clears it at the next cart check, but only if the cart still holds exactly that restaurant.
 - Only the top 5 kitchens are priced live (`MAX_PRICED_OUTLETS`). The set always includes the cheapest, the most popular and the fastest. The rest show menu prices and are labelled that way.
 - Some dishes need add-on or size choices before Swiggy will price them. Those show the menu price with a note, and the next kitchen is priced instead.
 - Kitchens rated below 3.8★ (`QUALITY_FLOOR`) are left out, so a poor kitchen never wins on price alone.
