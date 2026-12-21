@@ -1,284 +1,245 @@
-export type DishCategory = 'all' | 'burgers' | 'biryani' | 'combos' | 'sides' | 'desserts';
+// Types shared by the MealCompare server and web client.
+// Every price, rating, ETA, distance and offer in these shapes comes from a live Swiggy MCP response.
 
-export type FlavorId =
-  | 'all'
-  | 'makhani-paneer'
-  | 'korean-spicy'
-  | 'aloo-tikka'
-  | 'cheese-smash'
-  | 'crispy-chicken'
-  | 'hyderabadi-biryani'
-  | 'fries-sides';
+export type SaverMode = 'super_saver' | 'balanced' | 'convenience';
+export type CompareTab = 'lowest' | 'popular' | 'fastest' | 'nearest';
 
-export type DietaryFilter = 'all' | 'veg' | 'non-veg';
-
-export type SortTab = 'lowest' | 'popular' | 'fastest';
-
-export type ImageKey =
-  | 'hero_burger_meal'
-  | 'dish_makhani_paneer_burger'
-  | 'dish_korean_spicy_burger'
-  | 'dish_hyderabadi_biryani'
-  | 'dish_choco_lava_cake'
-  | 'dish_peri_peri_fries';
-
-export interface CampusGate {
-  id: string;
-  name: string;
-  zone: string;
-  extraEtaMin: number;
-  extraDeliveryFee: number;
-}
-
-export interface FlavorOption {
-  id: FlavorId;
-  label: string;
-  category: DishCategory;
-  imageKey: ImageKey;
-  subtitle: string;
-}
-
-export interface MenuItem {
-  id: string;
-  itemKey: string;
-  name: string;
-  category: Exclude<DishCategory, 'all'>;
-  flavor: Exclude<FlavorId, 'all'>;
-  isVeg: boolean;
-  spiceLevel: 'mild' | 'medium' | 'spicy';
-  calories: number;
-  description: string;
-  basePrice: number;
-  isPopular: boolean;
-  imageKey: ImageKey;
-  isAddOn?: boolean;
-}
-
-export interface CouponRule {
-  code: string;
-  title: string;
-  minSubtotal: number;
-  discountType: 'flat' | 'percent';
-  value: number;
-  maxDiscount: number;
-  description: string;
-  offPeakOnly?: boolean;
-}
-
-export interface RestaurantOutlet {
-  id: string;
-  name: string;
-  cuisineLabel: string;
-  rating: number;
-  campusRepeatPct: number;
-  baseEtaMin: number;
-  distanceKm: number;
-  packagingFee: number;
-  baseDeliveryFee: number;
-  platformFee: number;
-  gstRate: number;
-  isSponsored: boolean;
-  sponsorLabel?: string;
-  slowHourNote?: string;
-  coupons: CouponRule[];
-  menuItems: MenuItem[];
-}
-
-export interface BasketEntry {
-  itemKey: string;
-  name: string;
-  category: Exclude<DishCategory, 'all'>;
-  flavor: Exclude<FlavorId, 'all'>;
-  isVeg: boolean;
-  quantity: number;
-  referencePrice: number;
-  imageKey: ImageKey;
-}
-
-export interface MatchedOutletItem {
-  itemKey: string;
-  menuItemId: string;
-  name: string;
-  quantity: number;
-  unitPrice: number;
-  lineTotal: number;
-  isVeg: boolean;
-  imageKey: ImageKey;
-  isSubstitute?: boolean;
-}
-
-export interface SmartOptimiserSuggestion {
-  addItemId: string;
-  addItemKey: string;
-  addItemName: string;
-  addItemPrice: number;
-  addItemImageKey: ImageKey;
-  addItemIsVeg: boolean;
-  unlocksCouponCode: string;
-  unlocksFreeDelivery: boolean;
-  oldDiscount: number;
-  newDiscount: number;
-  oldPayable: number;
-  newPayable: number;
-  netBillDelta: number; // negative means bill actually drops!
-  effectiveItemCost: number;
-  headline: string;
-  ctaLabel: string;
-  reason: string;
-}
-
-export interface PriceBreakdown {
-  baseSubtotal: number;
-  packagingFee: number;
-  gstTax: number;
-  platformFee: number;
-  originalDeliveryFee: number;
-  deliveryFee: number;
-  saverPassDeliverySaved: number;
-  couponCode: string | null;
-  couponTitle: string | null;
-  couponDiscount: number;
-  totalSavings: number;
-  finalPayable: number;
-  grossBeforeSavings: number;
-  smartOptimiser: SmartOptimiserSuggestion | null;
-}
-
-export interface ComparisonOption {
-  outletId: string;
-  outletName: string;
-  cuisineLabel: string;
-  rating: number;
-  campusRepeatPct: number;
-  etaMinutes: number;
-  distanceKm: number;
-  isSponsored: boolean;
-  sponsorLabel?: string;
-  slowHourNote?: string;
-  matchedItems: MatchedOutletItem[];
-  availableAddOns: MenuItem[];
-  breakdown: PriceBreakdown;
-  matchTypeLabel: string;
-  missingItemCount: number;
-  savingsVsHighest: number;
-  compositeScore: number;
-  isLowestPick?: boolean;
-  isPopularPick?: boolean;
-  isFastestPick?: boolean;
-}
-
-export interface McpStepLog {
-  stage: 1 | 2;
+export interface McpTraceEntry {
   tool: string;
   label: string;
-  durationMs: number;
+  stage: 1 | 2 | 3;
+  ms: number;
+  ok: boolean;
   detail: string;
 }
 
-export interface CompareResponse {
-  queryLabel: string;
-  gate: CampusGate;
-  saverPassActive: boolean;
-  saverMode: number;
-  totalOutletsScanned: number;
-  qualifiedOutletsCount: number;
-  totalPipelineMs: number;
-  results: ComparisonOption[];
-  picks: {
-    lowest: ComparisonOption | null;
-    popular: ComparisonOption | null;
-    fastest: ComparisonOption | null;
-  };
-  mcpTrace: McpStepLog[];
-  adapterNotice: string;
+export interface ApiError { error: string; code?: 'SIGN_IN_REQUIRED' | 'TOOL_UNAVAILABLE' | 'CART_NOT_EMPTY' | 'CART_CONSENT_REQUIRED' | 'BAD_REQUEST' | 'SWIGGY_ERROR' | 'NOT_FOUND' | 'FORBIDDEN' | 'DISABLED'; detail?: unknown }
+
+export interface SwiggyAddress { id: string; label: string; area: string; tag?: string }
+
+export interface SessionStatus {
+  signedIn: boolean;
+  address: SwiggyAddress | null;
+  addresses: SwiggyAddress[];
+  cartConsent: boolean;
+  orderPlacementEnabled: boolean;
+  aiEnabled: boolean;
+  tools: string[];
+  warning?: string;
 }
 
-export interface PriceLockPayload {
-  lockId: string;
-  lockedAt: string;
-  expiresAt: string;
-  durationSeconds: number;
-  outletId: string;
-  outletName: string;
-  gate: CampusGate;
-  matchedItems: MatchedOutletItem[];
-  breakdown: PriceBreakdown;
-  etaMinutes: number;
-  handoffTarget: string;
+export interface Intent {
+  dish: string;
+  flavour?: string;
+  vegOnly: boolean;
+  budget?: number;
+  maxEtaMin?: number;
+  quantity: number;
+  extras: string[];      // other dishes for a basket, e.g. "fries", "coke"
+  avoid: string[];
+  source: 'ai' | 'rules';
+  summary: string;
 }
 
-export interface UsualOrderTemplate {
-  id: string;
-  title: string;
-  subtitle: string;
-  estimatedSavings: number;
-  imageKey: ImageKey;
-  items: BasketEntry[];
-}
-
-export interface AddOnCatalogItem {
-  itemKey: string;
+export interface MenuHit {
+  menuItemId: string;
   name: string;
-  category: Exclude<DishCategory, 'all'>;
-  flavor: Exclude<FlavorId, 'all'>;
-  isVeg: boolean;
-  referencePrice: number;
-  imageKey: ImageKey;
-  tagline: string;
+  price: number | null;
+  isVeg: boolean | null;
+  restaurantId: string;
+  restaurantName: string;
+  imageUrl?: string;
+  rating?: number | null;
+  totalRatings?: string | null;
+  isBestseller?: boolean;
+  needsCustomisation: boolean;
+  inStock: boolean;
 }
 
-export interface ConciergeRecommendation {
-  outletId: string;
-  outletName: string;
-  dishTitle: string;
-  allInPayable: number;
-  savingsVsUsual: number;
-  etaMinutes: number;
-  rating: number;
-  isVeg: boolean;
-  reason: string;
-  couponApplied: string | null;
-  basketItems: BasketEntry[];
-  imageKey: ImageKey;
-}
+export interface FlavourChip { token: string; label: string; count: number; imageUrl?: string; minPrice: number | null }
 
-export interface ConciergeResponse {
-  reply: string;
-  recommendations: ConciergeRecommendation[];
-  budgetTip: string;
-  groupDynamic: string;
-  followUpSuggestions: string[];
-  groundedSourceNote: string;
-}
-
-export interface ConciergeMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  timestamp: string;
-  recommendations?: ConciergeRecommendation[];
-  budgetTip?: string;
-  groupDynamic?: string;
-  followUpSuggestions?: string[];
-  error?: string;
-}
-
-export interface SavedOrderRecord {
-  id: string;
-  outletName: string;
-  summary: string;
-  paidAmount: number;
-  savedAmount: number;
-  gateName: string;
-  orderedAt: string;
-}
-
-export interface ParsedCravingFilter {
+export interface DishSearchResult {
   query: string;
-  category: DishCategory;
-  flavor: FlavorId;
-  dietary: DietaryFilter;
-  maxBudget: number | null;
-  saverMode: number;
-  summary: string;
+  intent: Intent;
+  flavours: FlavourChip[];
+  hits: MenuHit[];
+  trace: McpTraceEntry[];
 }
+
+export interface RestaurantInfo {
+  id: string;
+  name: string;
+  rating: number | null;
+  totalRatings: string | null;
+  etaMin: number | null;
+  etaRange: string | null;
+  distanceKm: number | null;
+  areaName: string | null;
+  open: boolean;
+  offerText: string | null;
+  imageUrl?: string;
+}
+
+export interface BillLine { name: string; quantity: number; total: number }
+
+export interface Bill {
+  itemTotal: number;
+  deliveryCharge: number;
+  deliveryStrikeoff: number | null;
+  taxesAndCharges: number;           // Swiggy reports taxes, platform & packaging charges as one figure
+  couponCode: string | null;
+  couponDiscount: number;
+  freeDelivery: boolean;
+  toPay: number;
+  lines: BillLine[];
+}
+
+export interface OfferNudge {
+  couponCode: string | null;
+  title: string;
+  addAmount: number;          // rupees more needed on item total
+  estimatedSaving: number | null;
+  source: 'swiggy_coupon';
+}
+
+export interface PartnerPromo { id: string; headline: string; couponCode: string; window: string; applicable: boolean }
+
+export interface ComparisonOption {
+  restaurant: RestaurantInfo;
+  items: MenuHit[];
+  missing: string[];           // basket items this outlet does not have
+  bill: Bill | null;           // null when a live bill could not be produced
+  billStatus: 'live' | 'menu_only' | 'error';
+  billNote?: string;
+  nudge: OfferNudge | null;
+  promo: PartnerPromo | null;
+  sponsored: boolean;
+  overBudget: boolean;
+  scores: { lowest: number; popular: number; fastest: number; nearest: number | null };
+}
+
+export interface CompareRequest {
+  query: string;
+  flavour?: string;
+  items?: { name: string; quantity: number }[];   // Compare My Usual Order
+  saverMode: SaverMode;
+  vegOnly?: boolean;
+  budget?: number;
+  maxEtaMin?: number;
+  priceLive?: boolean;
+}
+
+export interface CompareResponse {
+  query: string;
+  mode: 'dish' | 'basket';
+  saverMode: SaverMode;
+  options: ComparisonOption[];          // organic results, sponsored excluded
+  sponsored: ComparisonOption | null;   // Swiggy-labelled "(Ad)" listing, shown in its own slot, never ranked as organic
+  picks: Partial<Record<CompareTab, string>>; // restaurant ids
+  order: Record<CompareTab, string[]>;
+  nearestAvailable: boolean;
+  priced: boolean;
+  pricingBlockedReason?: string;
+  spread: { min: number; max: number } | null;
+  weeklyBudgetLeft: number | null;
+  trace: McpTraceEntry[];
+  generatedAt: number;
+}
+
+export interface PastOrder {
+  orderId: string;
+  restaurantId: string;
+  restaurantName: string;
+  total: number | null;
+  itemsText: string;
+  orderedAt: string;
+  status: string;
+  items: { menuItemId?: string; name: string; quantity: number }[];
+}
+
+export interface CheaperTwinResult {
+  order: PastOrder;
+  original: ComparisonOption | null;
+  twin: ComparisonOption | null;
+  saving: number | null;
+  note: string;
+  trace: McpTraceEntry[];
+}
+
+export interface Preferences {
+  saverMode: SaverMode;
+  vegOnly: boolean;
+  maxEtaMin: number | null;
+  favouriteCuisines: string[];
+  avoidTerms: string[];
+}
+
+export interface BudgetStatus {
+  weeklyLimit: number | null;
+  spentThisWeek: number | null;
+  left: number | null;
+  ordersThisWeek: number;
+  weekStart: string;
+  source: 'swiggy_order_history' | 'unavailable';
+  note?: string;
+}
+
+export interface UsualOrder { id: string; name: string; items: { name: string; quantity: number }[] }
+
+export interface GroupMember { id: string; name: string; isHost: boolean; isYou: boolean }
+export interface GroupItem { id: string; memberId: string; menuItemId: string; name: string; unitPrice: number; quantity: number }
+export interface GroupShare { memberId: string; name: string; items: number; feesShare: number; discountShare: number; total: number }
+export interface GroupState {
+  id: string;
+  code: string;
+  title: string;
+  status: 'open' | 'locked' | 'handed_off';
+  restaurant: { id: string; name: string } | null;
+  members: GroupMember[];
+  items: GroupItem[];
+  bill: Bill | null;
+  splitMode: 'proportional' | 'equal';
+  shares: GroupShare[];
+  youAreHost: boolean;
+}
+
+export interface TrendBucket { label: string; dish: string; searches: number; users: number }
+export interface TrendsResponse { available: boolean; buckets: TrendBucket[]; note: string; minUsers: number }
+
+export interface SaverPassStatus {
+  status: 'not_requested' | 'pending_swiggy_authorisation';
+  institution?: string;
+  benefitsActive: false;
+  note: string;
+}
+
+export interface AnalyticsSummary {
+  windowDays: number;
+  searches: number;
+  comparisons: number;
+  livePricedComparisons: number;
+  handoffs: number;
+  searchToCompare: number | null;
+  compareToHandoff: number | null;
+  avgSpread: number | null;             // avg (max - min) payable shown per comparison
+  avgSavedVsMax: number | null;
+  nudgesShown: number;
+  nudgesAccepted: number;
+  sponsoredImpressions: number;
+  sponsoredClicks: number;
+  promoImpressions: number;
+  tabUsage: Record<string, number>;
+  saverModeUsage: Record<string, number>;
+  activeUsers: number;
+}
+
+export interface HandoffResult {
+  status: 'cart_ready' | 'blocked';
+  message: string;
+  bill: Bill | null;
+  restaurantName: string;
+  trace: McpTraceEntry[];
+}
+
+export interface ChatTurn { role: 'user' | 'assistant'; text: string }
+export interface ChatResponse { reply: string; intent: Intent; compare: CompareResponse | null }
