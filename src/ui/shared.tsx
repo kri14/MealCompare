@@ -98,7 +98,7 @@ export function CartConsentCard({ reason, onGranted }: { reason?: string; onGran
           <Button disabled={busy} onClick={async () => { setBusy(true); await setCartConsent(true); setBusy(false); onGranted(); }}>Allow and show final bills</Button>
         </div>
       ) : (
-        <p className="mt-2 text-[12px] text-mute">Menu prices below are real Swiggy prices; final bills appear once your Swiggy cart is empty.</p>
+        <p className="mt-2 text-[12px] text-mute">{/cart/i.test(reason || '') ? 'Prices below are Swiggy menu prices, or estimates from a recent Swiggy bill at that kitchen. Final bills come back once your Swiggy cart is empty.' : 'Prices below are Swiggy menu prices. Try again in a minute for final bills.'}</p>
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import { GraduationCap, LogOut, Wallet } from 'lucide-react';
 import { api, rupees } from '../api';
 import { useSession } from '../lib/session';
 import { CartConsentToggle, SaverModeControl } from '../ui/shared';
+import { go } from '../lib/router';
 import { Button, ErrorNote, InfoNote, SectionTitle, Toggle } from '../ui/kit';
 import type { BudgetStatus, SaverPassStatus } from '../../shared/types';
 
@@ -41,6 +42,7 @@ export default function Me() {
       {err && <div className="mb-4"><ErrorNote>{err}</ErrorNote></div>}
       <div className="grid gap-4 md:grid-cols-2">
         <section className={card}>
+          <button onClick={() => go('/saved')} className="mb-5 flex w-full items-center justify-between rounded-2xl border border-line p-4 text-left text-[15px] font-extrabold text-ink hover:border-swiggy">Saved dishes and kitchens<span className="text-swiggy">→</span></button>
           <SectionTitle>Preferences</SectionTitle>
           {prefs && (
             <div className="space-y-5">

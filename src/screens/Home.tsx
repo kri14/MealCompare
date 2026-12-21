@@ -1,6 +1,6 @@
 // Home: dish-first search, Saver Mode, your real Swiggy history, weekly budget, Campus Trends and shortcuts.
 import { useEffect, useState } from 'react';
-import { ChevronRight, Flame, MessageCircle, Repeat2, ShoppingBag, Users, Wallet } from 'lucide-react';
+import { ChevronRight, Coffee, Flame, Heart, IndianRupee, MessageCircle, Moon, Repeat2, Scale, ShoppingBag, Soup, Timer, UtensilsCrossed, Users, Wallet } from 'lucide-react';
 import { api, rupees } from '../api';
 import { go } from '../lib/router';
 import { useSession } from '../lib/session';
@@ -9,6 +9,14 @@ import { Empty, InfoNote, SectionTitle, Skeleton } from '../ui/kit';
 import type { BudgetStatus, PastOrder, TrendsResponse, UsualOrder } from '../../shared/types';
 
 const STARTERS = ['Burger', 'Biryani', 'Pizza', 'Momos', 'Rolls', 'Thali', 'Cold coffee', 'Dosa'];
+const SITUATIONS = [
+  { id: 'quick_lunch', label: 'Quick lunch', sub: '≤30 min · ₹200', icon: Timer },
+  { id: 'filling', label: 'Filling dinner', sub: 'Full meal · ₹250', icon: UtensilsCrossed },
+  { id: 'late_night', label: 'Late-night snack', sub: 'Under ₹150', icon: Moon },
+  { id: 'comfort', label: 'Comfort food', sub: 'Dal khichdi & co', icon: Soup },
+  { id: 'for_two', label: 'Meal for two', sub: '₹400 total', icon: Users },
+  { id: 'treat', label: 'Budget treat', sub: 'Under ₹150', icon: Coffee },
+] as const;
 
 export default function Home() {
   const { prefs, savePrefs, status } = useSession();
@@ -38,6 +46,19 @@ export default function Home() {
           <div className="no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:px-0">
             {STARTERS.map((s) => (
               <button key={s} onClick={() => search(s)} className="h-9 shrink-0 rounded-full border border-line px-4 text-[13px] font-bold text-ink-2 hover:border-swiggy hover:text-swiggy">{s}</button>
+            ))}
+          </div>
+        </section>
+
+        <section>
+          <SectionTitle>What’s the situation?</SectionTitle>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            {SITUATIONS.map((x) => (
+              <button key={x.id} onClick={() => go('/meal', { situation: x.id, budget: x.id === 'filling' ? 250 : undefined })}
+                className="flex items-center gap-3 rounded-2xl border border-line p-3 text-left transition-shadow hover:shadow-[var(--shadow-card)]">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-swiggy-soft text-swiggy"><x.icon size={20} /></span>
+                <span className="min-w-0"><span className="block truncate text-[14px] font-extrabold text-ink">{x.label}</span><span className="block truncate text-[12px] text-mute">{x.sub}</span></span>
+              </button>
             ))}
           </div>
         </section>
@@ -88,6 +109,9 @@ export default function Home() {
       <aside className="space-y-4">
         <div className="hidden lg:block"><BudgetCard budget={budget} /></div>
         <ShortcutCard icon={ShoppingBag} title="Compare My Usual Order" body={usuals.length ? `${usuals.length} saved meal${usuals.length > 1 ? 's' : ''}. Compare the whole meal across kitchens.` : 'Burger + fries + drink? Compare the whole meal, not just one item.'} onClick={() => go('/usual')} />
+        <ShortcutCard icon={IndianRupee} title="Best meal for my budget" body="Tell us ₹ and how many people. We build a filling meal per kitchen." onClick={() => go('/meal')} />
+        <ShortcutCard icon={Scale} title="Similar but cheaper" body="Try “something like paneer tikka but cheaper” in search." onClick={() => go('/search', { q: 'something like paneer tikka but cheaper' })} />
+        <ShortcutCard icon={Heart} title="Saved" body="Dishes and kitchens you hearted." onClick={() => go('/saved')} />
         <ShortcutCard icon={Users} title="Group order & split" body="One cart for the room. Swiggy’s bill split fairly, to the rupee." onClick={() => go('/group')} />
         <ShortcutCard icon={MessageCircle} title="Ask MealCompare" body="“₹180 left, veg, spicy, in 20 mins” and get the best live match." onClick={() => go('/assistant')} />
       </aside>

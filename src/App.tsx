@@ -1,20 +1,32 @@
 // App shell: Swiggy-style top bar (address + search), bottom navigation on phones, side navigation on desktop.
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { BarChart3, ChevronDown, Home as HomeIcon, MapPin, MessageCircle, Repeat2, ShoppingBag, Store, User, Users } from 'lucide-react';
 import { SessionProvider, useSession } from './lib/session';
 import { go, useRoute } from './lib/router';
-import { ErrorNote, Sheet, Spinner } from './ui/kit';
+import { CartProvider } from './lib/cart';
+import { CartBar, CartDialogs, CartIconButton } from './ui/cart';
+import { FavouritesProvider } from './ui/favourites';
+import { ErrorNote, Sheet, Skeleton, Spinner } from './ui/kit';
 import SignIn from './screens/SignIn';
 import Home from './screens/Home';
-import Search from './screens/Search';
-import Compare from './screens/Compare';
-import Usual from './screens/Usual';
-import Reorder from './screens/Reorder';
-import Group from './screens/Group';
-import Me from './screens/Me';
-import Assistant from './screens/Assistant';
-import Insights from './screens/Insights';
-import Partner from './screens/Partner';
+// Everything past Home loads on demand, so the first screen paints quickly on phones.
+const Search = lazy(() => import('./screens/Search'));
+const Compare = lazy(() => import('./screens/Compare'));
+const Cart = lazy(() => import('./screens/Cart'));
+const Similar = lazy(() => import('./screens/Similar'));
+const BudgetMeal = lazy(() => import('./screens/BudgetMeal'));
+const Saved = lazy(() => import('./screens/Saved'));
+const Usual = lazy(() => import('./screens/Usual'));
+const Reorder = lazy(() => import('./screens/Reorder'));
+const Group = lazy(() => import('./screens/Group'));
+const Me = lazy(() => import('./screens/Me'));
+const Assistant = lazy(() => import('./screens/Assistant'));
+const Insights = lazy(() => import('./screens/Insights'));
+const Partner = lazy(() => import('./screens/Partner'));
+
+function ScreenFallback() {
+  return <div className="space-y-3" role="status" aria-label="Loading"><Skeleton className="h-8 w-56" /><Skeleton className="h-28" /><Skeleton className="h-28" /></div>;
+}
 
 const NAV = [
   { path: '/', label: 'Home', icon: HomeIcon },
@@ -78,7 +90,7 @@ function AddressButton() {
 
 function Shell({ children, path }: { children: ReactNode; path: string }) {
   const { status } = useSession();
-  const active = (p: string) => (p === '/' ? path === '/' || path === '/search' || path === '/compare' : path.startsWith(p));
+  const active = (p: string) => (p === '/' ? ['/', '/search', '/compare', '/similar', '/meal'].includes(path) : path.startsWith(p));
   return (
     <div className="min-h-screen bg-white">
       <header className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur">
@@ -92,10 +104,13 @@ function Shell({ children, path }: { children: ReactNode; path: string }) {
               </button>
             ))}
           </nav>
+          {status?.signedIn && <div className={path === '/cart' ? 'hidden lg:block' : ''}><CartIconButton /></div>}
           {status?.signedIn && <button onClick={() => go('/assistant')} className="flex h-10 w-10 items-center justify-center rounded-full bg-swiggy-soft text-swiggy lg:hidden" aria-label="Ask MealCompare AI"><MessageCircle size={20} /></button>}
         </div>
       </header>
-      <main className="mx-auto max-w-7xl px-4 pb-28 pt-4 md:px-6 lg:pb-12">{children}</main>
+      <main className="mx-auto max-w-7xl px-4 pb-44 pt-4 md:px-6 lg:pb-12"><Suspense fallback={<ScreenFallback />}>{children}</Suspense></main>
+      {status?.signedIn && <CartBar hidden={path === '/cart'} />}
+      {status?.signedIn && <CartDialogs />}
       {status?.signedIn && (
         <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white lg:hidden" aria-label="Main">
           <div className="mx-auto grid max-w-lg grid-cols-5">
@@ -137,10 +152,14 @@ function Router() {
     '/group': <Group params={route.params} />,
     '/me': <Me />,
     '/assistant': <Assistant />,
+    '/cart': <Cart />,
+    '/similar': <Similar params={route.params} />,
+    '/meal': <BudgetMeal params={route.params} />,
+    '/saved': <Saved />,
   };
   return <Shell path={p}>{screens[p] ?? <Home />}</Shell>;
 }
 
 export default function App() {
-  return <SessionProvider><Router /></SessionProvider>;
+  return <SessionProvider><CartProvider><FavouritesProvider><Router /></FavouritesProvider></CartProvider></SessionProvider>;
 }

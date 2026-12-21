@@ -2,10 +2,11 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Clock3, IndianRupee, Leaf } from 'lucide-react';
 import { api, rupees } from '../api';
+import { AddButton } from '../ui/cart';
 import { go } from '../lib/router';
 import { SearchBar, TraceButton } from '../ui/shared';
 import { Empty, ErrorNote, Img, Rating, Skeleton, VegMark } from '../ui/kit';
-import type { DishSearchResult } from '../../shared/types';
+import type { DishSearchResult, Intent } from '../../shared/types';
 
 export default function Search({ params }: { params: URLSearchParams }) {
   const q = params.get('q') || '';
@@ -16,8 +17,19 @@ export default function Search({ params }: { params: URLSearchParams }) {
 
   useEffect(() => {
     if (!q) return;
+    const ctrl = new AbortController();
     setData(null); setErr(null); setFlavour(null);
-    api<DishSearchResult>('/search', { body: { query: q } }).then(setData).catch((e) => setErr(e.message));
+    (async () => {
+      // Understand the request first (rules, then AI only if unsure). Situations, budgets for a group and
+      // "like X but cheaper" go to their own flows instead of a plain dish search.
+      const intent = await api<Intent>('/intent', { body: { text: q }, signal: ctrl.signal });
+      if (ctrl.signal.aborted) return;
+      if (intent.kind === 'similar' && intent.similarTo) return go('/similar', { name: intent.similarTo, veg: intent.vegOnly ? 1 : undefined }, { replace: true });
+      if (intent.kind === 'budget_meal') return go('/meal', { q: intent.dish, budget: intent.budget ?? undefined, people: intent.people ?? undefined, situation: intent.situation }, { replace: true });
+      const d = await api<DishSearchResult>('/search', { body: { query: q }, signal: ctrl.signal });
+      if (!ctrl.signal.aborted) setData(d);
+    })().catch((e) => { if (!ctrl.signal.aborted) setErr((e as Error).message); });
+    return () => ctrl.abort();
   }, [q, tick]);
 
   const intent = data?.intent;
@@ -86,7 +98,10 @@ export default function Search({ params }: { params: URLSearchParams }) {
                       <div className="mt-0.5 truncate text-[13px] text-mute">{h.restaurantName}</div>
                       <div className="mt-0.5 flex items-center gap-2"><Rating value={h.rating} />{h.isBestseller && <span className="text-[11px] font-bold text-swiggy">Bestseller</span>}</div>
                     </div>
-                    <div className="shrink-0 text-right"><div className="text-[15px] font-extrabold tabular text-ink">{rupees(h.price)}</div><div className="text-[11px] text-mute">menu price</div></div>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <div className="text-right"><div className="text-[15px] font-extrabold tabular text-ink">{rupees(h.price)}</div><div className="text-[11px] text-mute">menu price</div></div>
+                      <AddButton compact input={{ restaurantId: h.restaurantId, restaurantName: h.restaurantName, menuItemId: h.menuItemId, name: h.name }} />
+                    </div>
                   </li>
                 ))}
               </ul>

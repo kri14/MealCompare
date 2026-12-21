@@ -19,7 +19,9 @@ export function useRoute() {
   return r;
 }
 
-export function go(path: string, params?: Record<string, string | number | boolean | undefined | null>) {
+export function go(path: string, params?: Record<string, string | number | boolean | undefined | null>, opts: { replace?: boolean } = {}) {
   const qs = params ? new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)])).toString() : '';
-  window.location.hash = qs ? `${path}?${qs}` : path;
+  const hash = qs ? `${path}?${qs}` : path;
+  if (opts.replace) window.location.replace(`#${hash}`);
+  else window.location.hash = hash;
 }
